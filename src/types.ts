@@ -1,0 +1,118 @@
+export type PageId = 'dashboard' | 'clients' | 'suppliers' | 'agenda' | 'interventions' | 'invoices' | 'exports' | 'compliance' | 'settings';
+export type PartyKind = 'client' | 'supplier';
+export type FiscalRegime = 'BIC' | 'BNC';
+export type PartyStatus = 'Actif' | 'Prospect' | 'Archivé';
+export type EventKind = 'Rendez-vous' | 'Intervention' | 'Réunion' | 'Échéance';
+export type EventStatus = 'Planifié' | 'Confirmé' | 'Terminé' | 'Annulé';
+export type DocumentKind = 'invoice' | 'quote' | 'credit';
+export type DocumentStatus = 'Brouillon' | 'Envoyée' | 'Payée' | 'En retard' | 'Accepté' | 'Refusé' | 'Avoir';
+export type Theme = 'light' | 'dark';
+export type TabOrientation = 'horizontal' | 'vertical';
+
+export interface Company {
+  name: string;
+  legalName: string;
+  siren: string;
+  siret: string;
+  vatNumber: string;
+  regime: FiscalRegime;
+  address: string;
+  postalCode: string;
+  city: string;
+  email: string;
+  phone: string;
+  invoicePrefix: string;
+  paymentDelay: number;
+  latePenalty: string;
+  pdp: string;
+}
+
+export interface Party {
+  id: string;
+  kind: PartyKind;
+  name: string;
+  contact: string;
+  email: string;
+  phone: string;
+  address: string;
+  postalCode: string;
+  city: string;
+  country: string;
+  siren: string;
+  siret: string;
+  vatNumber: string;
+  regime: FiscalRegime;
+  status: PartyStatus;
+  tags: string[];
+  consent: boolean;
+  consentDate: string;
+  retentionUntil: string;
+  notes: string;
+  createdAt: string;
+  lastActivity: string;
+  totalBilled: number;
+}
+
+export interface CalendarEvent {
+  id: string;
+  title: string;
+  type: EventKind;
+  partyId: string;
+  partyName: string;
+  date: string;
+  start: string;
+  end: string;
+  location: string;
+  status: EventStatus;
+  description: string;
+  amount: number;
+}
+
+export interface DocumentLine {
+  id: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+  vatRate: number;
+}
+
+export interface BusinessDocument {
+  id: string;
+  kind: DocumentKind;
+  number: string;
+  partyId: string;
+  partyName: string;
+  issueDate: string;
+  dueDate: string;
+  status: DocumentStatus;
+  regime: FiscalRegime;
+  lines: DocumentLine[];
+  notes: string;
+  paymentMethod: string;
+  createdAt: string;
+  sentAt?: string;
+  paidAt?: string;
+}
+
+export interface ExportRecord {
+  id: string;
+  name: string;
+  format: string;
+  date: string;
+  status: 'Généré' | 'Envoyé' | 'Erreur';
+  size: string;
+}
+
+export interface AppData {
+  company: Company;
+  parties: Party[];
+  events: CalendarEvent[];
+  documents: BusinessDocument[];
+  exports: ExportRecord[];
+}
+
+export interface TabItem {
+  id: PageId;
+  label: string;
+  icon: string;
+}

@@ -1,0 +1,249 @@
+import 'dotenv/config';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import { Pool, type PoolClient } from 'pg';
+import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
+import { demoData } from '../src/data';
+import { documentsToFec } from '../src/lib/utils';
+import type { AppData, BusinessDocument, CalendarEvent, Company, DocumentLine, ExportRecord, Party } from '../src/types';
+
+const app = express();
+const pool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, max: 10 }) : null;
+const companyId = 'default';
+let memoryData: AppData = JSON.parse(JSON.stringify(demoData)) as AppData;
+type Row = Record<string, any>;
+
+app.use(express.json({ limit: '1mb' }));
+
+const cloneDemo = () => JSON.parse(JSON.stringify(demoData)) as AppData;
+const dateOnly = (value: unknown) => {
+  if (!value) return '';
+  if (value instanceof Date) return value.toISOString().slice(0, 10);
+  return String(value).slice(0, 10);
+};
+const dateTime = (value: unknown) => {
+  if (!value) return '';
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+};
+const nullable = (value: string) => value ? value : null;
+const mapCompany = (row: Row): Company => ({
+  name: row.name, legalName: row.legal_name, siren: row.siren, siret: row.siret, vatNumber: row.vat_number,
+  regime: row.regime, address: row.address, postalCode: row.postal_code, city: row.city, email: row.email,
+  phone: row.phone, invoicePrefix: row.invoice_prefix, paymentDelay: Number(row.payment_delay), latePenalty: row.late_penalty, pdp: row.pdp,
+});
+const mapParty = (row: Row): Party => ({
+  id: row.id, kind: row.kind, name: row.name, contact: row.contact, email: row.email, phone: row.phone,
+  address: row.address, postalCode: row.postal_code, city: row.city, country: row.country, siren: row.siren,
+  siret: row.siret, vatNumber: row.vat_number, regime: row.regime, status: row.status, tags: Array.isArray(row.tags) ? row.tags : [],
+  consent: row.consent, consentDate: dateOnly(row.consent_date), retentionUntil: dateOnly(row.retention_until), notes: row.notes,
+  createdAt: dateTime(row.created_at), lastActivity: dateOnly(row.last_activity), totalBilled: Number(row.total_billed),
+});
+const mapEvent = (row: Row): CalendarEvent => ({
+  id: row.id, title: row.title, type: row.type, partyId: row.party_id ?? '', partyName: row.party_name,
+  date: dateOnly(row.event_date), start: row.start_time, end: row.end_time, location: row.location,
+  status: row.status, description: row.description, amount: Number(row.amount),
+});
+const mapLine = (row: Row): DocumentLine => ({ id: row.id, description: row.description, quantity: Number(row.quantity), unitPrice: Number(row.unit_price), vatRate: Number(row.vat_rate) });
+const mapDocument = (row: Row, lines: Row[]): BusinessDocument => ({
+  id: row.id, kind: row.kind, number: row.number, partyId: row.party_id ?? '', partyName: row.party_name,
+  issueDate: dateOnly(row.issue_date), dueDate: dateOnly(row.due_date), status: row.status, regime: row.regime,
+  lines: lines.filter((line) => line.document_id === row.id).sort((a, b) => a.position - b.position).map(mapLine),
+  notes: row.notes, paymentMethod: row.payment_method, createdAt: dateTime(row.created_at), sentAt: dateTime(row.sent_at) || undefined, paidAt: dateTime(row.paid_at) || undefined,
+});
+const mapExport = (row: Row): ExportRecord => ({ id: row.id, name: row.name, format: row.format, date: dateTime(row.created_at), status: row.status, size: row.size });
+
+async function databaseAvailable() {
+  if (!pool) return false;
+  try {
+    await pool.query('SELECT 1');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function readPostgresData(): Promise<AppData> {
+  if (!pool) throw new Error('PostgreSQL non configuré');
+  const companyResult = await pool.query('SELECT * FROM companies WHERE id = $1', [companyId]);
+  if (!companyResult.rows[0]) return cloneDemo();
+  const [partiesResult, eventsResult, documentsResult, linesResult, exportsResult] = await Promise.all([
+    pool.query('SELECT * FROM parties WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
+    pool.query('SELECT * FROM events WHERE company_id = $1 ORDER BY event_date, start_time', [companyId]),
+    pool.query('SELECT * FROM documents WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
+    pool.query('SELECT * FROM document_lines WHERE document_id IN (SELECT id FROM documents WHERE company_id = $1) ORDER BY position', [companyId]),
+    pool.query('SELECT * FROM exports WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
+  ]);
+  return {
+    company: mapCompany(companyResult.rows[0]),
+    parties: partiesResult.rows.map(mapParty),
+    events: eventsResult.rows.map(mapEvent),
+    documents: documentsResult.rows.map((row) => mapDocument(row, linesResult.rows)),
+    exports: exportsResult.rows.map(mapExport),
+  };
+}
+
+async function getData() {
+  if (await databaseAvailable()) {
+    try { return await readPostgresData(); } catch { return memoryData; }
+  }
+  return memoryData;
+}
+
+async function audit(client: PoolClient | Pool, action: string, entityType: string, entityId: string) {
+  await client.query('INSERT INTO audit_logs (company_id, actor, action, entity_type, entity_id, payload) VALUES ($1, $2, $3, $4, $5, $6)', [companyId, 'api', action, entityType, entityId, '{}']);
+}
+
+async function upsertParty(party: Party) {
+  if (!pool) return;
+  const values = [party.id, companyId, party.kind, party.name, party.contact, party.email, party.phone, party.address, party.postalCode, party.city, party.country, party.siren, party.siret, party.vatNumber, party.regime, party.status, JSON.stringify(party.tags), party.consent, nullable(party.consentDate), nullable(party.retentionUntil), party.notes, party.createdAt || new Date().toISOString(), nullable(party.lastActivity), party.totalBilled];
+  await pool.query(`INSERT INTO parties (id, company_id, kind, name, contact, email, phone, address, postal_code, city, country, siren, siret, vat_number, regime, status, tags, consent, consent_date, retention_until, notes, created_at, last_activity, total_billed)
+    VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})
+    ON CONFLICT (id) DO UPDATE SET kind = EXCLUDED.kind, name = EXCLUDED.name, contact = EXCLUDED.contact, email = EXCLUDED.email, phone = EXCLUDED.phone, address = EXCLUDED.address, postal_code = EXCLUDED.postal_code, city = EXCLUDED.city, country = EXCLUDED.country, siren = EXCLUDED.siren, siret = EXCLUDED.siret, vat_number = EXCLUDED.vat_number, regime = EXCLUDED.regime, status = EXCLUDED.status, tags = EXCLUDED.tags, consent = EXCLUDED.consent, consent_date = EXCLUDED.consent_date, retention_until = EXCLUDED.retention_until, notes = EXCLUDED.notes, last_activity = EXCLUDED.last_activity, total_billed = EXCLUDED.total_billed`, values);
+  await audit(pool, 'upsert', 'party', party.id);
+}
+
+async function upsertEvent(event: CalendarEvent) {
+  if (!pool) return;
+  const values = [event.id, companyId, nullable(event.partyId), event.partyName, event.title, event.type, event.date, event.start, event.end, event.location, event.status, event.description, event.amount];
+  await pool.query(`INSERT INTO events (id, company_id, party_id, party_name, title, type, event_date, start_time, end_time, location, status, description, amount)
+    VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})
+    ON CONFLICT (id) DO UPDATE SET party_id = EXCLUDED.party_id, party_name = EXCLUDED.party_name, title = EXCLUDED.title, type = EXCLUDED.type, event_date = EXCLUDED.event_date, start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time, location = EXCLUDED.location, status = EXCLUDED.status, description = EXCLUDED.description, amount = EXCLUDED.amount`, values);
+  await audit(pool, 'upsert', 'event', event.id);
+}
+
+async function upsertDocument(document: BusinessDocument) {
+  if (!pool) return;
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const values = [document.id, companyId, nullable(document.partyId), document.partyName, document.kind, document.number, document.issueDate, document.dueDate, document.status, document.regime, document.notes, document.paymentMethod, document.createdAt || new Date().toISOString(), document.sentAt ?? null, document.paidAt ?? null];
+    await client.query(`INSERT INTO documents (id, company_id, party_id, party_name, kind, number, issue_date, due_date, status, regime, notes, payment_method, created_at, sent_at, paid_at)
+      VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})
+      ON CONFLICT (id) DO UPDATE SET party_id = EXCLUDED.party_id, party_name = EXCLUDED.party_name, kind = EXCLUDED.kind, number = EXCLUDED.number, issue_date = EXCLUDED.issue_date, due_date = EXCLUDED.due_date, status = EXCLUDED.status, regime = EXCLUDED.regime, notes = EXCLUDED.notes, payment_method = EXCLUDED.payment_method, sent_at = EXCLUDED.sent_at, paid_at = EXCLUDED.paid_at`, values);
+    await client.query('DELETE FROM document_lines WHERE document_id = $1', [document.id]);
+    for (const [index, line] of document.lines.entries()) {
+      await client.query('INSERT INTO document_lines (id, document_id, position, description, quantity, unit_price, vat_rate) VALUES ($1, $2, $3, $4, $5, $6, $7)', [line.id, document.id, index, line.description, line.quantity, line.unitPrice, line.vatRate]);
+    }
+    await audit(client, 'upsert', 'document', document.id);
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function upsertCompany(company: Company) {
+  if (!pool) return;
+  const values = [companyId, company.name, company.legalName, company.siren, company.siret, company.vatNumber, company.regime, company.address, company.postalCode, company.city, company.email, company.phone, company.invoicePrefix, company.paymentDelay, company.latePenalty, company.pdp];
+  await pool.query(`INSERT INTO companies (id, name, legal_name, siren, siret, vat_number, regime, address, postal_code, city, email, phone, invoice_prefix, payment_delay, late_penalty, pdp)
+    VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})
+    ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, legal_name = EXCLUDED.legal_name, siren = EXCLUDED.siren, siret = EXCLUDED.siret, vat_number = EXCLUDED.vat_number, regime = EXCLUDED.regime, address = EXCLUDED.address, postal_code = EXCLUDED.postal_code, city = EXCLUDED.city, email = EXCLUDED.email, phone = EXCLUDED.phone, invoice_prefix = EXCLUDED.invoice_prefix, payment_delay = EXCLUDED.payment_delay, late_penalty = EXCLUDED.late_penalty, pdp = EXCLUDED.pdp`, values);
+  await audit(pool, 'update', 'company', companyId);
+}
+
+const route = (handler: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) => { handler(req, res).catch(next); };
+
+app.get('/api/health', route(async (_req, res) => {
+  res.json({ status: 'ok', database: await databaseAvailable() ? 'postgresql' : 'demo' });
+}));
+app.get('/api/bootstrap', route(async (_req, res) => { res.json(await getData()); }));
+
+app.post('/api/parties', route(async (req, res) => {
+  const party = req.body as Party;
+  if (!party.name || !['client', 'supplier'].includes(party.kind)) { res.status(400).json({ error: 'Nom et type de fiche requis' }); return; }
+  if (await databaseAvailable()) await upsertParty(party);
+  else memoryData = { ...memoryData, parties: [party, ...memoryData.parties.filter((item) => item.id !== party.id)] };
+  res.status(201).json(party);
+}));
+app.put('/api/parties/:id', route(async (req, res) => {
+  const party = { ...(req.body as Party), id: String(req.params.id) };
+  if (await databaseAvailable()) await upsertParty(party);
+  else memoryData = { ...memoryData, parties: memoryData.parties.map((item) => item.id === party.id ? party : item) };
+  res.json(party);
+}));
+app.delete('/api/parties/:id', route(async (req, res) => {
+  if (await databaseAvailable() && pool) await pool.query('DELETE FROM parties WHERE id = $1 AND company_id = $2', [String(req.params.id), companyId]);
+  else memoryData = { ...memoryData, parties: memoryData.parties.filter((party) => party.id !== String(req.params.id)) };
+  res.status(204).end();
+}));
+
+app.post('/api/events', route(async (req, res) => {
+  const event = req.body as CalendarEvent;
+  if (!event.title || !event.date) { res.status(400).json({ error: 'Titre et date requis' }); return; }
+  if (await databaseAvailable()) await upsertEvent(event);
+  else memoryData = { ...memoryData, events: [...memoryData.events.filter((item) => item.id !== event.id), event] };
+  res.status(201).json(event);
+}));
+app.put('/api/events/:id', route(async (req, res) => {
+  const event = { ...(req.body as CalendarEvent), id: String(req.params.id) };
+  if (await databaseAvailable()) await upsertEvent(event);
+  else memoryData = { ...memoryData, events: memoryData.events.map((item) => item.id === event.id ? event : item) };
+  res.json(event);
+}));
+
+app.post('/api/documents', route(async (req, res) => {
+  const document = req.body as BusinessDocument;
+  if (!document.number || !document.partyName || !document.lines?.length) { res.status(400).json({ error: 'Numéro, client et lignes requis' }); return; }
+  if (await databaseAvailable()) await upsertDocument(document);
+  else memoryData = { ...memoryData, documents: [document, ...memoryData.documents.filter((item) => item.id !== document.id)] };
+  res.status(201).json(document);
+}));
+app.put('/api/documents/:id', route(async (req, res) => {
+  const document = { ...(req.body as BusinessDocument), id: String(req.params.id) };
+  if (await databaseAvailable()) await upsertDocument(document);
+  else memoryData = { ...memoryData, documents: memoryData.documents.map((item) => item.id === document.id ? document : item) };
+  res.json(document);
+}));
+app.delete('/api/documents/:id', route(async (req, res) => {
+  const current = memoryData.documents.find((document) => document.id === String(req.params.id));
+  if (await databaseAvailable() && pool) {
+    const result = await pool.query('SELECT status FROM documents WHERE id = $1 AND company_id = $2', [String(req.params.id), companyId]);
+    if (result.rows[0] && result.rows[0].status !== 'Brouillon') { res.status(409).json({ error: 'Une pièce émise ne peut pas être supprimée' }); return; }
+    await pool.query('DELETE FROM documents WHERE id = $1 AND company_id = $2', [String(req.params.id), companyId]);
+  } else {
+    if (current && current.status !== 'Brouillon') { res.status(409).json({ error: 'Une pièce émise ne peut pas être supprimée' }); return; }
+    memoryData = { ...memoryData, documents: memoryData.documents.filter((document) => document.id !== String(req.params.id)) };
+  }
+  res.status(204).end();
+}));
+
+app.put('/api/company', route(async (req, res) => {
+  const company = req.body as Company;
+  if (await databaseAvailable()) await upsertCompany(company);
+  else memoryData = { ...memoryData, company };
+  res.json(company);
+}));
+app.post('/api/exports', route(async (req, res) => {
+  const record = req.body as ExportRecord;
+  if (await databaseAvailable() && pool) {
+    await pool.query('INSERT INTO exports (id, company_id, name, format, status, size, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING', [record.id, companyId, record.name, record.format, record.status, record.size, record.date]);
+    await audit(pool, 'create', 'export', record.id);
+  } else memoryData = { ...memoryData, exports: [record, ...memoryData.exports.filter((item) => item.id !== record.id)] };
+  res.status(201).json(record);
+}));
+app.get('/api/exports/fec', route(async (_req, res) => {
+  const data = await getData();
+  res.setHeader('Content-Disposition', 'attachment; filename="FEC-factufacile.txt"');
+  res.type('text/plain').send(documentsToFec(data.documents, data.company.siren));
+}));
+
+if (process.env.NODE_ENV === 'production') {
+  const distPath = fileURLToPath(new URL('../dist/', import.meta.url));
+  app.use(express.static(distPath));
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/')) { next(); return; }
+    res.sendFile(join(distPath, 'index.html'));
+  });
+}
+
+app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
+  res.status(500).json({ error: 'Erreur interne du serveur' });
+});
+
+const port = Number(process.env.FACTUFACILE_PORT ?? 3001);
+app.listen(port, '127.0.0.1', () => {
+  console.log(`FactuFacile API prête sur le loopback http://127.0.0.1:${port}`);
+});
