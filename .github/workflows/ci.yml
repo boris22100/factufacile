@@ -48,6 +48,28 @@ jobs:
           DATABASE_URL: postgresql://127.0.0.1:5432/factufacile
       - name: Build Docker image
         run: docker build --tag factufacile:ci .
+      - name: Smoke test Docker image
+        run: |
+          docker run --detach --name factufacile-ci --env ALLOW_DEMO_MODE=true --publish 127.0.0.1:3001:3001 factufacile:ci
+          cleanup() {
+            docker logs factufacile-ci || true
+            docker rm --force factufacile-ci || true
+          }
+          trap cleanup EXIT
+          ready=false
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:3001/api/health > /tmp/factufacile-health.json; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then
+            echo "Le conteneur ne répond pas"
+            exit 1
+          fi
+          cat /tmp/factufacile-health.json
+          curl --fail --silent http://127.0.0.1:3001/api/bootstrap | jq --exit-status '.company.setupCompleted == false and (.parties | length == 7)' > /dev/null
       - name: Scan Docker image with Trivy
         uses: aquasecurity/trivy-action@v0.36.0
         with:

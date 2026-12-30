@@ -27,6 +27,7 @@ COPY server ./server
 COPY src/data.ts ./src/data.ts
 COPY src/types.ts ./src/types.ts
 COPY src/lib/utils.ts ./src/lib/utils.ts
+COPY src/lib/workspace.ts ./src/lib/workspace.ts
 USER node
 EXPOSE 3001
 CMD ["node", "--import", "tsx", "server/index.ts"]
