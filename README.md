@@ -23,19 +23,16 @@ npm run dev
 
 Ouvrir [l’interface](http://127.0.0.1:5173). Sans configuration, les données de démonstration sont conservées dans le navigateur et l’API utilise la mémoire.
 
-### Avec PostgreSQL
+### Déploiement Docker
 
-Prérequis : Docker avec Compose.
+PostgreSQL est **externe et managé**. Copier `.env.example` vers `.env`, renseigner `FACTUFACILE_IMAGE` et `DATABASE_URL`, puis appliquer `db/schema.sql` et un `db/seed.sql` adapté à votre entreprise avec `psql`.
 
 ```bash
-cp .env.example .env
+docker build -t factufacile:local .
 docker compose up -d
-npm run dev
 ```
 
-Adapter `DATABASE_URL` dans `.env`, sans committer de secrets. Le schéma et le seed sont dans `db/`.
-
-Pour servir le build : `npm run build && npm run start`.
+Le Compose utilise l’image préconstruite sans la reconstruire. Le mode démo y est désactivé et le healthcheck échoue tant que la base n’est pas initialisée. Le port est publié sur `127.0.0.1` par défaut, derrière un reverse proxy si nécessaire.
 
 ## Vérifications
 

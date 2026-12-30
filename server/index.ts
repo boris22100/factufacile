@@ -9,6 +9,7 @@ import type { AppData, BusinessDocument, CalendarEvent, Company, DocumentLine, E
 
 const app = express();
 const pool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, max: 10 }) : null;
+const demoModeAllowed = process.env.ALLOW_DEMO_MODE !== 'false';
 const companyId = 'default';
 let memoryData: AppData = JSON.parse(JSON.stringify(demoData)) as AppData;
 type Row = Record<string, any>;
@@ -56,11 +57,18 @@ const mapExport = (row: Row): ExportRecord => ({ id: row.id, name: row.name, for
 async function databaseAvailable() {
   if (!pool) return false;
   try {
-    await pool.query('SELECT 1');
-    return true;
+    const result = await pool.query('SELECT 1 FROM companies WHERE id = $1 LIMIT 1', [companyId]);
+    return result.rowCount === 1;
   } catch {
     return false;
   }
+}
+
+async function useDatabase() {
+  const available = await databaseAvailable();
+  if (available) return true;
+  if (!demoModeAllowed) throw new Error('PostgreSQL externe non initialisé ou indisponible');
+  return false;
 }
 
 async function readPostgresData(): Promise<AppData> {
@@ -84,8 +92,8 @@ async function readPostgresData(): Promise<AppData> {
 }
 
 async function getData() {
-  if (await databaseAvailable()) {
-    try { return await readPostgresData(); } catch { return memoryData; }
+  if (await useDatabase()) {
+    try { return await readPostgresData(); } catch (error) { if (!demoModeAllowed) throw error; }
   }
   return memoryData;
 }
@@ -147,25 +155,30 @@ async function upsertCompany(company: Company) {
 const route = (handler: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) => { handler(req, res).catch(next); };
 
 app.get('/api/health', route(async (_req, res) => {
-  res.json({ status: 'ok', database: await databaseAvailable() ? 'postgresql' : 'demo' });
+  const available = await databaseAvailable();
+  if (!available && !demoModeAllowed) {
+    res.status(503).json({ status: 'unavailable', database: pool ? 'postgresql' : 'demo' });
+    return;
+  }
+  res.json({ status: 'ok', database: available ? 'postgresql' : 'demo' });
 }));
 app.get('/api/bootstrap', route(async (_req, res) => { res.json(await getData()); }));
 
 app.post('/api/parties', route(async (req, res) => {
   const party = req.body as Party;
   if (!party.name || !['client', 'supplier'].includes(party.kind)) { res.status(400).json({ error: 'Nom et type de fiche requis' }); return; }
-  if (await databaseAvailable()) await upsertParty(party);
+  if (await useDatabase()) await upsertParty(party);
   else memoryData = { ...memoryData, parties: [party, ...memoryData.parties.filter((item) => item.id !== party.id)] };
   res.status(201).json(party);
 }));
 app.put('/api/parties/:id', route(async (req, res) => {
   const party = { ...(req.body as Party), id: String(req.params.id) };
-  if (await databaseAvailable()) await upsertParty(party);
+  if (await useDatabase()) await upsertParty(party);
   else memoryData = { ...memoryData, parties: memoryData.parties.map((item) => item.id === party.id ? party : item) };
   res.json(party);
 }));
 app.delete('/api/parties/:id', route(async (req, res) => {
-  if (await databaseAvailable() && pool) await pool.query('DELETE FROM parties WHERE id = $1 AND company_id = $2', [String(req.params.id), companyId]);
+  if (await useDatabase() && pool) await pool.query('DELETE FROM parties WHERE id = $1 AND company_id = $2', [String(req.params.id), companyId]);
   else memoryData = { ...memoryData, parties: memoryData.parties.filter((party) => party.id !== String(req.params.id)) };
   res.status(204).end();
 }));
@@ -173,13 +186,13 @@ app.delete('/api/parties/:id', route(async (req, res) => {
 app.post('/api/events', route(async (req, res) => {
   const event = req.body as CalendarEvent;
   if (!event.title || !event.date) { res.status(400).json({ error: 'Titre et date requis' }); return; }
-  if (await databaseAvailable()) await upsertEvent(event);
+  if (await useDatabase()) await upsertEvent(event);
   else memoryData = { ...memoryData, events: [...memoryData.events.filter((item) => item.id !== event.id), event] };
   res.status(201).json(event);
 }));
 app.put('/api/events/:id', route(async (req, res) => {
   const event = { ...(req.body as CalendarEvent), id: String(req.params.id) };
-  if (await databaseAvailable()) await upsertEvent(event);
+  if (await useDatabase()) await upsertEvent(event);
   else memoryData = { ...memoryData, events: memoryData.events.map((item) => item.id === event.id ? event : item) };
   res.json(event);
 }));
@@ -187,19 +200,19 @@ app.put('/api/events/:id', route(async (req, res) => {
 app.post('/api/documents', route(async (req, res) => {
   const document = req.body as BusinessDocument;
   if (!document.number || !document.partyName || !document.lines?.length) { res.status(400).json({ error: 'Numéro, client et lignes requis' }); return; }
-  if (await databaseAvailable()) await upsertDocument(document);
+  if (await useDatabase()) await upsertDocument(document);
   else memoryData = { ...memoryData, documents: [document, ...memoryData.documents.filter((item) => item.id !== document.id)] };
   res.status(201).json(document);
 }));
 app.put('/api/documents/:id', route(async (req, res) => {
   const document = { ...(req.body as BusinessDocument), id: String(req.params.id) };
-  if (await databaseAvailable()) await upsertDocument(document);
+  if (await useDatabase()) await upsertDocument(document);
   else memoryData = { ...memoryData, documents: memoryData.documents.map((item) => item.id === document.id ? document : item) };
   res.json(document);
 }));
 app.delete('/api/documents/:id', route(async (req, res) => {
   const current = memoryData.documents.find((document) => document.id === String(req.params.id));
-  if (await databaseAvailable() && pool) {
+  if (await useDatabase() && pool) {
     const result = await pool.query('SELECT status FROM documents WHERE id = $1 AND company_id = $2', [String(req.params.id), companyId]);
     if (result.rows[0] && result.rows[0].status !== 'Brouillon') { res.status(409).json({ error: 'Une pièce émise ne peut pas être supprimée' }); return; }
     await pool.query('DELETE FROM documents WHERE id = $1 AND company_id = $2', [String(req.params.id), companyId]);
@@ -212,13 +225,13 @@ app.delete('/api/documents/:id', route(async (req, res) => {
 
 app.put('/api/company', route(async (req, res) => {
   const company = req.body as Company;
-  if (await databaseAvailable()) await upsertCompany(company);
+  if (await useDatabase()) await upsertCompany(company);
   else memoryData = { ...memoryData, company };
   res.json(company);
 }));
 app.post('/api/exports', route(async (req, res) => {
   const record = req.body as ExportRecord;
-  if (await databaseAvailable() && pool) {
+  if (await useDatabase() && pool) {
     await pool.query('INSERT INTO exports (id, company_id, name, format, status, size, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING', [record.id, companyId, record.name, record.format, record.status, record.size, record.date]);
     await audit(pool, 'create', 'export', record.id);
   } else memoryData = { ...memoryData, exports: [record, ...memoryData.exports.filter((item) => item.id !== record.id)] };
@@ -244,6 +257,7 @@ app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
 });
 
 const port = Number(process.env.FACTUFACILE_PORT ?? 3001);
-app.listen(port, '127.0.0.1', () => {
-  console.log(`FactuFacile API prête sur le loopback http://127.0.0.1:${port}`);
+const host = process.env.FACTUFACILE_HOST ?? '127.0.0.1';
+app.listen(port, host, () => {
+  console.log(`FactuFacile API écoutant sur ${host}:${port}`);
 });
