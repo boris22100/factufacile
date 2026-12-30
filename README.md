@@ -36,7 +36,7 @@ Le Compose utilise l’image préconstruite sans la reconstruire. Le mode démo 
 
 ### Publication GHCR
 
-Le workflow manuel **Publish GHCR** publie une image privée avec `packages: write`. Le lancer depuis GitHub Actions, puis utiliser la commande `docker pull` affichée ; une authentification GHCR sera requise.
+Le workflow manuel **Publish GHCR** publie une image privée. Consulter le [guide de publication et de pull GHCR](docs/publication-ghcr.md) pour les permissions, les commandes et le dépannage.
 
 ## Vérifications
 
