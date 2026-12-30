@@ -24,7 +24,7 @@ Ouvrir [l’interface](http://127.0.0.1:5173). Sans configuration, les données 
 
 ## Sécurité
 
-**VulnCheck s’exécute avant les builds CI et toute publication GHCR.** Sont bloqués : les scores CVSS ≥ 7, les vulnérabilités KEV, les packages malveillants et les composants non évalués. Le secret `VC_TOKEN` est requis. Consulter la [politique de sécurité CI/CD](docs/security.md).
+**Trivy analyse les dépendances avant les builds, puis l’image Docker avant tout push GHCR.** Les vulnérabilités `HIGH` et `CRITICAL`, y compris sans correctif, bloquent la CI et la publication. Aucun secret à configurer. Consulter la [politique de sécurité CI/CD](docs/security.md).
 
 ## Déploiement Docker
 
@@ -51,7 +51,7 @@ npm run build
 npm audit
 ```
 
-La CI exécute ces contrôles après le job **Security**. La publication GHCR dépend du même contrôle de sécurité.
+La CI enchaîne **Security** (dépendances), puis **Verify** (tests, build et scan de l’image). La publication GHCR suit la même chaîne et ne pousse l’image qu’après un scan réussi.
 
 ## Limites
 
