@@ -14,7 +14,14 @@ ENV NODE_ENV=production \
     FACTUFACILE_HOST=0.0.0.0 \
     FACTUFACILE_PORT=3001
 COPY package.json package-lock.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN apk upgrade --no-cache \
+    && npm ci --omit=dev \
+    && npm cache clean --force \
+    && rm -rf /usr/local/lib/node_modules/npm \
+       /usr/local/lib/node_modules/corepack \
+       /usr/local/bin/npm \
+       /usr/local/bin/npx \
+       /usr/local/bin/corepack
 COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY src/data.ts ./src/data.ts
@@ -22,4 +29,4 @@ COPY src/types.ts ./src/types.ts
 COPY src/lib/utils.ts ./src/lib/utils.ts
 USER node
 EXPOSE 3001
-CMD ["npm", "run", "start"]
+CMD ["node", "--import", "tsx", "server/index.ts"]
