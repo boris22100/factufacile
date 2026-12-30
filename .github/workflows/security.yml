@@ -1,0 +1,42 @@
+name: Security
+
+on:
+  workflow_call:
+    inputs:
+      severity:
+        description: Niveaux de sévérité qui bloquent le build
+        required: false
+        default: 'HIGH,CRITICAL'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  trivy:
+    name: Trivy
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Scan dependencies with Trivy
+        uses: aquasecurity/trivy-action@v0.36.0
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln
+          format: json
+          output: trivy-fs.json
+          exit-code: '1'
+          ignore-unfixed: 'false'
+          severity: ${{ inputs.severity }}
+          cache: 'true'
+      - name: Upload dependency scan results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: trivy-fs-${{ github.run_id }}-${{ github.run_attempt }}
+          path: trivy-fs.json
+          if-no-files-found: ignore
+          retention-days: 7

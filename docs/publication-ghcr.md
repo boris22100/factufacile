@@ -1,6 +1,6 @@
 # Publication et utilisation de l’image GHCR
 
-Le workflow **Publish GHCR** construit l’image Docker et la publie sous :
+Le workflow **Publish GHCR** construit l’image Docker localement, la scanne avec Trivy, puis la publie seulement si le scan réussit sous :
 
 ```text
 ghcr.io/boris22100/factufacile:<tag>
@@ -27,7 +27,7 @@ Dans GitHub, ouvrir **Actions → Publish GHCR → Run workflow**, sélectionner
 gh workflow run publish.yml --repo boris22100/factufacile --ref main --raw-field tag=latest
 ```
 
-Le workflow valide le tag, construit l’image, la pousse vers GHCR, vérifie que le package est privé, puis affiche la commande de pull et le digest.
+Le workflow valide le tag, analyse les dépendances, construit l’image localement et la scanne avec Trivy. Seul un scan réussi autorise le login puis le push vers GHCR. Le workflow vérifie ensuite que le package est privé et affiche la commande de pull et le digest. Le détail des contrôles est dans la [politique de sécurité CI/CD](security.md).
 
 > **Attention :** un package GHCR public permet un pull anonyme. Éviter de changer sa visibilité sans validation explicite ; le passage de public à privé peut être irréversible.
 
@@ -92,6 +92,10 @@ Refaire `docker login ghcr.io` avec un personal access token classic `read:packa
 ### `manifest unknown` ou `not found`
 
 Vérifier le propriétaire, le nom du dépôt et le tag. Contrôler que le run **Publish GHCR** est terminé avec succès et utiliser la référence exacte affichée dans ses logs.
+
+### Le scan Trivy échoue
+
+Aucune image n’est poussée si les dépendances ou l’image présentent une vulnérabilité bloquante. Consulter le rapport d’artefact et la [politique de sécurité CI/CD](security.md), corriger la cause, puis relancer la publication.
 
 ### Healthcheck 503 ou `database: unavailable`
 
