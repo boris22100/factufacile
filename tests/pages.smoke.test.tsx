@@ -3,6 +3,7 @@ import { renderToString } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { demoData } from '../src/data';
 import Contacts from '../src/pages/Contacts';
+import Dashboard from '../src/pages/Dashboard';
 import Agenda from '../src/pages/Agenda';
 import Invoices from '../src/pages/Invoices';
 import Exports from '../src/pages/Exports';
@@ -33,11 +34,34 @@ describe('rendu des écrans métier', () => {
   });
 
   it('rend les trois formulaires de création', () => {
-    const party = renderToString(<PartyFormModal kind="client" onClose={noop} onSave={noop} />);
+    const party = renderToString(<PartyFormModal company={demoData.company} kind="client" onClose={noop} onSave={noop} />);
     const event = renderToString(<EventFormModal data={demoData} onClose={noop} onSave={noop} />);
     const document = renderToString(<DocumentFormModal data={demoData} kind="invoice" onClose={noop} onSave={noop} />);
     expect(party).toContain('Confidentialité');
     expect(event).toContain('Ajouter à l’agenda');
     expect(document).toContain('Prestations &amp; produits');
+  });
+
+  it('ne montre pas les indicateurs de démo dans un espace vierge', () => {
+    const data = { ...demoData, company: { ...demoData.company, setupCompleted: true }, parties: [], events: [], documents: [], exports: [] };
+    const html = renderToString(<Dashboard data={data} onNavigate={noop} onNewInvoice={noop} onNewEvent={noop} onSelectDocument={noop} />);
+    expect(html).toContain('Votre espace est prêt');
+    expect(html).not.toContain('94200');
+  });
+
+  it('distingue les patients des clients et payeurs en profil paramédical', () => {
+    const company = { ...demoData.company, profile: 'paramedical' as const, setupCompleted: true, ownerName: 'Alex Martin', profession: 'Infirmier', practiceType: 'Libéral' };
+    const patient = { ...demoData.parties[0], id: 'patient-1', kind: 'patient' as const, name: 'Jean Dupont', contact: 'Jean Dupont', siren: '', siret: '', vatNumber: '' };
+    const data = { ...demoData, company, parties: [patient, ...demoData.parties] };
+    const contacts = renderToString(<Contacts data={data} kind="patient" onAdd={noop} onUpdate={noop} onDelete={noop} onClearSelection={noop} notify={notify} />);
+    const party = renderToString(<PartyFormModal company={company} kind="patient" onClose={noop} onSave={noop} />);
+    const document = renderToString(<DocumentFormModal data={data} kind="invoice" onClose={noop} onSave={noop} />);
+    expect(contacts).toContain('Jean Dupont');
+    expect(contacts).toContain('Suivi administratif');
+    expect(party).toContain('Aucune donnée médicale');
+    expect(party).not.toContain('N° de TVA intracommunautaire');
+    expect(document).toContain('Patients');
+    expect(document).toContain('Jean Dupont');
+    expect(document).toContain('Clients &amp; payeurs');
   });
 });

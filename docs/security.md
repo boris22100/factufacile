@@ -49,6 +49,10 @@ Ouvrir le rapport JSON et les logs du job, identifier le package ou le composant
 
 Trivy complète `npm audit`, les tests et les builds ; il ne remplace ni une revue de code, ni la gestion des identités, ni les contrôles RGPD et métier documentés dans le README.
 
+## Profil paramédical
+
+Les fiches patients sont limitées aux données administratives et séparées des clients & payeurs. Ne stocker aucune donnée de santé dans ce prototype. Les habilitations, le secret professionnel, l’hébergement HDS si applicable et les règles propres à chaque profession doivent être validés avant usage réel : consulter le [guide du profil paramédical](paramedical.md).
+
 ## Référence
 
 [Documentation officielle de Trivy pour GitHub Actions](https://github.com/aquasecurity/trivy-action)

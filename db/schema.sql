@@ -2,6 +2,13 @@ CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
 CREATE TABLE IF NOT EXISTS companies (
   id text PRIMARY KEY DEFAULT 'default',
+  profile text NOT NULL DEFAULT 'business',
+  setup_completed boolean NOT NULL DEFAULT true,
+  owner_name text NOT NULL DEFAULT 'Responsable',
+  profession text NOT NULL DEFAULT '',
+  professional_id text NOT NULL DEFAULT '',
+  practice_type text NOT NULL DEFAULT '',
+  retention_years integer NOT NULL DEFAULT 3,
   name text NOT NULL,
   legal_name text NOT NULL,
   siren text NOT NULL DEFAULT '',
@@ -21,10 +28,22 @@ CREATE TABLE IF NOT EXISTS companies (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS profile text NOT NULL DEFAULT 'business';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS setup_completed boolean NOT NULL DEFAULT true;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS owner_name text NOT NULL DEFAULT 'Responsable';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS profession text NOT NULL DEFAULT '';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS professional_id text NOT NULL DEFAULT '';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS practice_type text NOT NULL DEFAULT '';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS retention_years integer NOT NULL DEFAULT 3;
+ALTER TABLE companies DROP CONSTRAINT IF EXISTS companies_profile_check;
+ALTER TABLE companies ADD CONSTRAINT companies_profile_check CHECK (profile IN ('business', 'paramedical'));
+ALTER TABLE companies DROP CONSTRAINT IF EXISTS companies_retention_years_check;
+ALTER TABLE companies ADD CONSTRAINT companies_retention_years_check CHECK (retention_years BETWEEN 1 AND 50);
+
 CREATE TABLE IF NOT EXISTS parties (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
-  kind text NOT NULL CHECK (kind IN ('client', 'supplier')),
+  kind text NOT NULL CHECK (kind IN ('client', 'patient', 'supplier')),
   name text NOT NULL,
   contact text NOT NULL DEFAULT '',
   email text NOT NULL DEFAULT '',
@@ -48,6 +67,9 @@ CREATE TABLE IF NOT EXISTS parties (
   total_billed numeric(14,2) NOT NULL DEFAULT 0 CHECK (total_billed >= 0),
   updated_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE parties DROP CONSTRAINT IF EXISTS parties_kind_check;
+ALTER TABLE parties ADD CONSTRAINT parties_kind_check CHECK (kind IN ('client', 'patient', 'supplier'));
 
 CREATE TABLE IF NOT EXISTS consent_records (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,

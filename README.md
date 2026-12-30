@@ -1,6 +1,6 @@
 # FactuFacile
 
-Prototype de facturation et de CRM pour indépendants et PME françaises, inspiré d’ERPNext : clients/fournisseurs RGPD, agenda, factures, TVA française, régimes BIC/BNC et exports comptables.
+Prototype de facturation et de CRM pour indépendants, PME et professionnels du paramédical, inspiré d’ERPNext. Un assistant initial paramètre l’activité et la facturation, avec des fiches clients, patients et fournisseurs distinctes.
 
 ## Docker Compose
 
@@ -30,11 +30,13 @@ npm run dev
 
 Ouvrir [l’interface](http://127.0.0.1:5173). Sans configuration, les données de démonstration sont conservées dans le navigateur et l’API utilise la mémoire.
 
+Au premier lancement, l’assistant demande le responsable, la profession si applicable, la structure, le régime fiscal, la numérotation et la durée de conservation. Consulter le [guide du profil paramédical](docs/paramedical.md) pour les informations requises et la distinction patients/clients & payeurs.
+
 ## Sécurité
 
 Trivy analyse les dépendances avant les builds et l’image Docker avant tout push GHCR, sans token à configurer. Les vulnérabilités `HIGH` et `CRITICAL`, même sans correctif, bloquent la CI et la publication. Consulter la [politique de sécurité CI/CD](docs/security.md).
 
-Le suivi des consentements RGPD est intégré, mais ce prototype ne certifie pas la conformité fiscale, comptable ou RGPD. Faire valider les exports par un expert-comptable. Avant production : authentification, sauvegardes, archivage probant et Factur-X avec une PDP immatriculée restent à mettre en place.
+Le suivi des consentements RGPD est intégré, mais ce prototype ne certifie pas la conformité fiscale, comptable ou RGPD. Faire valider les exports par un expert-comptable. Avant production : authentification, sauvegardes, archivage probant et Factur-X avec une PDP immatriculée restent à mettre en place. Pour le paramédical, aucune donnée de santé ne doit être saisie ; les prérequis HDS et professionnels sont détaillés dans le [guide de confidentialité](docs/paramedical.md).
 
 ## Vérifications
 

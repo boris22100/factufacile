@@ -1,16 +1,6 @@
-import type { BusinessDocument, DocumentLine, PageId } from '../types';
+import type { BusinessDocument, DocumentLine } from '../types';
 
-export const pageLabels: Record<PageId, string> = {
-  dashboard: 'Vue d’ensemble',
-  clients: 'Clients',
-  suppliers: 'Fournisseurs',
-  agenda: 'Agenda',
-  interventions: 'Interventions',
-  invoices: 'Facturation',
-  exports: 'Exports comptables',
-  compliance: 'Conformité',
-  settings: 'Paramètres',
-};
+export { pageLabels } from './workspace';
 
 export const formatCurrency = (value: number, maximumFractionDigits = 0) => new Intl.NumberFormat('fr-FR', {
   style: 'currency',
@@ -66,7 +56,7 @@ export const downloadFile = (name: string, content: string, type = 'text/plain;c
 export const csvCell = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
 
 export const documentsToCsv = (documents: BusinessDocument[]) => {
-  const header = ['Numero', 'Type', 'Date', 'Echeance', 'Client', 'Statut', 'Regime', 'Total HT', 'TVA', 'Total TTC'];
+  const header = ['Numero', 'Type', 'Date', 'Echeance', 'Destinataire', 'Statut', 'Regime', 'Total HT', 'TVA', 'Total TTC'];
   const rows = documents.map((document) => {
     const totals = documentTotals(document);
     return [document.number, document.kind, document.issueDate, document.dueDate, document.partyName, document.status, document.regime, totals.subtotal.toFixed(2), totals.vat.toFixed(2), totals.total.toFixed(2)];
