@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { demoData } from '../src/data';
 import { documentsToFec } from '../src/lib/utils';
+import { canUsePartyKind, companySetupError, normalizeCompany } from '../src/lib/workspace';
 import type { AppData, BusinessDocument, CalendarEvent, Company, DocumentLine, ExportRecord, Party } from '../src/types';
 
 const app = express();
@@ -28,10 +29,29 @@ const dateTime = (value: unknown) => {
   return String(value);
 };
 const nullable = (value: string) => value ? value : null;
-const mapCompany = (row: Row): Company => ({
-  name: row.name, legalName: row.legal_name, siren: row.siren, siret: row.siret, vatNumber: row.vat_number,
-  regime: row.regime, address: row.address, postalCode: row.postal_code, city: row.city, email: row.email,
-  phone: row.phone, invoicePrefix: row.invoice_prefix, paymentDelay: Number(row.payment_delay), latePenalty: row.late_penalty, pdp: row.pdp,
+const mapCompany = (row: Row): Company => normalizeCompany({
+  profile: row.profile ?? 'business',
+  setupCompleted: row.setup_completed ?? true,
+  ownerName: row.owner_name ?? 'Responsable',
+  profession: row.profession ?? '',
+  professionalId: row.professional_id ?? '',
+  practiceType: row.practice_type ?? '',
+  retentionYears: Number(row.retention_years ?? 3),
+  name: row.name,
+  legalName: row.legal_name,
+  siren: row.siren,
+  siret: row.siret,
+  vatNumber: row.vat_number,
+  regime: row.regime,
+  address: row.address,
+  postalCode: row.postal_code,
+  city: row.city,
+  email: row.email,
+  phone: row.phone,
+  invoicePrefix: row.invoice_prefix,
+  paymentDelay: Number(row.payment_delay),
+  latePenalty: row.late_penalty,
+  pdp: row.pdp,
 });
 const mapParty = (row: Row): Party => ({
   id: row.id, kind: row.kind, name: row.name, contact: row.contact, email: row.email, phone: row.phone,
@@ -143,16 +163,22 @@ async function upsertDocument(document: BusinessDocument) {
   }
 }
 
-async function upsertCompany(company: Company) {
-  if (!pool) return;
-  const values = [companyId, company.name, company.legalName, company.siren, company.siret, company.vatNumber, company.regime, company.address, company.postalCode, company.city, company.email, company.phone, company.invoicePrefix, company.paymentDelay, company.latePenalty, company.pdp];
-  await pool.query(`INSERT INTO companies (id, name, legal_name, siren, siret, vat_number, regime, address, postal_code, city, email, phone, invoice_prefix, payment_delay, late_penalty, pdp)
+async function upsertCompany(company: Company, client: PoolClient | Pool, action = 'update') {
+  const normalized = normalizeCompany(company);
+  const values = [companyId, normalized.profile, normalized.setupCompleted, normalized.ownerName, normalized.profession, normalized.professionalId, normalized.practiceType, normalized.retentionYears, normalized.name, normalized.legalName, normalized.siren, normalized.siret, normalized.vatNumber, normalized.regime, normalized.address, normalized.postalCode, normalized.city, normalized.email, normalized.phone, normalized.invoicePrefix, normalized.paymentDelay, normalized.latePenalty, normalized.pdp];
+  await client.query(`INSERT INTO companies (id, profile, setup_completed, owner_name, profession, professional_id, practice_type, retention_years, name, legal_name, siren, siret, vat_number, regime, address, postal_code, city, email, phone, invoice_prefix, payment_delay, late_penalty, pdp)
     VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})
-    ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, legal_name = EXCLUDED.legal_name, siren = EXCLUDED.siren, siret = EXCLUDED.siret, vat_number = EXCLUDED.vat_number, regime = EXCLUDED.regime, address = EXCLUDED.address, postal_code = EXCLUDED.postal_code, city = EXCLUDED.city, email = EXCLUDED.email, phone = EXCLUDED.phone, invoice_prefix = EXCLUDED.invoice_prefix, payment_delay = EXCLUDED.payment_delay, late_penalty = EXCLUDED.late_penalty, pdp = EXCLUDED.pdp`, values);
-  await audit(pool, 'update', 'company', companyId);
+    ON CONFLICT (id) DO UPDATE SET profile = EXCLUDED.profile, setup_completed = EXCLUDED.setup_completed, owner_name = EXCLUDED.owner_name, profession = EXCLUDED.profession, professional_id = EXCLUDED.professional_id, practice_type = EXCLUDED.practice_type, retention_years = EXCLUDED.retention_years, name = EXCLUDED.name, legal_name = EXCLUDED.legal_name, siren = EXCLUDED.siren, siret = EXCLUDED.siret, vat_number = EXCLUDED.vat_number, regime = EXCLUDED.regime, address = EXCLUDED.address, postal_code = EXCLUDED.postal_code, city = EXCLUDED.city, email = EXCLUDED.email, phone = EXCLUDED.phone, invoice_prefix = EXCLUDED.invoice_prefix, payment_delay = EXCLUDED.payment_delay, late_penalty = EXCLUDED.late_penalty, pdp = EXCLUDED.pdp`, values);
+  await audit(client, action, 'company', companyId);
 }
 
 const route = (handler: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) => { handler(req, res).catch(next); };
+
+async function partyValidationError(party: Party) {
+  if (!party.name?.trim() || !['client', 'patient', 'supplier'].includes(party.kind)) return 'Nom et type de fiche requis';
+  if (party.kind === 'patient' && !canUsePartyKind((await getData()).company, party.kind)) return 'Les patients sont réservés au profil paramédical';
+  return '';
+}
 
 app.get('/api/health', route(async (_req, res) => {
   const available = await databaseAvailable();
@@ -166,13 +192,16 @@ app.get('/api/bootstrap', route(async (_req, res) => { res.json(await getData())
 
 app.post('/api/parties', route(async (req, res) => {
   const party = req.body as Party;
-  if (!party.name || !['client', 'supplier'].includes(party.kind)) { res.status(400).json({ error: 'Nom et type de fiche requis' }); return; }
+  const validationError = await partyValidationError(party);
+  if (validationError) { res.status(400).json({ error: validationError }); return; }
   if (await useDatabase()) await upsertParty(party);
   else memoryData = { ...memoryData, parties: [party, ...memoryData.parties.filter((item) => item.id !== party.id)] };
   res.status(201).json(party);
 }));
 app.put('/api/parties/:id', route(async (req, res) => {
   const party = { ...(req.body as Party), id: String(req.params.id) };
+  const validationError = await partyValidationError(party);
+  if (validationError) { res.status(400).json({ error: validationError }); return; }
   if (await useDatabase()) await upsertParty(party);
   else memoryData = { ...memoryData, parties: memoryData.parties.map((item) => item.id === party.id ? party : item) };
   res.json(party);
@@ -199,7 +228,7 @@ app.put('/api/events/:id', route(async (req, res) => {
 
 app.post('/api/documents', route(async (req, res) => {
   const document = req.body as BusinessDocument;
-  if (!document.number || !document.partyName || !document.lines?.length) { res.status(400).json({ error: 'Numéro, client et lignes requis' }); return; }
+  if (!document.number || !document.partyName || !document.lines?.length) { res.status(400).json({ error: 'Numéro, destinataire et lignes requis' }); return; }
   if (await useDatabase()) await upsertDocument(document);
   else memoryData = { ...memoryData, documents: [document, ...memoryData.documents.filter((item) => item.id !== document.id)] };
   res.status(201).json(document);
@@ -223,10 +252,54 @@ app.delete('/api/documents/:id', route(async (req, res) => {
   res.status(204).end();
 }));
 
+app.post('/api/setup', route(async (req, res) => {
+  const input = req.body as { company?: Company; keepDemoData?: boolean };
+  const company = normalizeCompany({ ...input.company, setupCompleted: true } as Company);
+  const validationError = companySetupError(company);
+  if (validationError) { res.status(400).json({ error: validationError }); return; }
+  const keepDemoData = input.keepDemoData === true;
+  if (await useDatabase()) {
+    if (!pool) throw new Error('PostgreSQL non configuré');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query('SELECT setup_completed FROM companies WHERE id = $1 FOR UPDATE', [companyId]);
+      if (current.rows[0]?.setup_completed !== false) {
+        await client.query('ROLLBACK');
+        res.status(409).json({ error: 'Le paramétrage initial est déjà terminé' });
+        return;
+      }
+      if (!keepDemoData) {
+        for (const table of ['documents', 'events', 'parties', 'exports', 'audit_logs']) {
+          await client.query(`DELETE FROM ${table} WHERE company_id = $1`, [companyId]);
+        }
+      }
+      await upsertCompany(company, client, 'setup');
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  } else {
+    if (memoryData.company.setupCompleted !== false) { res.status(409).json({ error: 'Le paramétrage initial est déjà terminé' }); return; }
+    if (!keepDemoData) memoryData = { ...memoryData, parties: [], events: [], documents: [], exports: [] };
+    memoryData = { ...memoryData, company };
+  }
+  res.json(await getData());
+}));
+
 app.put('/api/company', route(async (req, res) => {
-  const company = req.body as Company;
-  if (await useDatabase()) await upsertCompany(company);
-  else memoryData = { ...memoryData, company };
+  const current = await getData();
+  if (current.company.setupCompleted === false) { res.status(409).json({ error: 'Terminez d’abord l’assistant de paramétrage' }); return; }
+  const company = normalizeCompany({ ...req.body, setupCompleted: true } as Company);
+  const validationError = companySetupError(company);
+  if (validationError) { res.status(400).json({ error: validationError }); return; }
+  if (await useDatabase()) {
+    if (!pool) throw new Error('PostgreSQL non configuré');
+    await upsertCompany(company, pool);
+  } else memoryData = { ...memoryData, company };
   res.json(company);
 }));
 app.post('/api/exports', route(async (req, res) => {

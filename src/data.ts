@@ -2,6 +2,13 @@ import type { AppData } from './types';
 
 export const demoData: AppData = {
   company: {
+    profile: 'business',
+    setupCompleted: false,
+    ownerName: 'Camille Robert',
+    profession: '',
+    professionalId: '',
+    practiceType: '',
+    retentionYears: 3,
     name: 'Atelier Nova',
     legalName: 'Atelier Nova SASU',
     siren: '912 456 789',

@@ -1,5 +1,5 @@
-INSERT INTO companies (id, name, legal_name, siren, siret, vat_number, regime, address, postal_code, city, email, phone, invoice_prefix, payment_delay, late_penalty)
-VALUES ('default', 'Atelier Nova', 'Atelier Nova SASU', '912 456 789', '912 456 789 00021', 'FR 42 912456789', 'BIC', '24 rue des Ateliers', '69003', 'Lyon', 'bonjour@atelier-nova.fr', '04 78 00 12 34', 'FAC-2026', 30, '3 fois le taux d’intérêt légal')
+INSERT INTO companies (id, name, legal_name, siren, siret, vat_number, regime, address, postal_code, city, email, phone, invoice_prefix, payment_delay, late_penalty, profile, setup_completed, owner_name, retention_years)
+VALUES ('default', 'Atelier Nova', 'Atelier Nova SASU', '912 456 789', '912 456 789 00021', 'FR 42 912456789', 'BIC', '24 rue des Ateliers', '69003', 'Lyon', 'bonjour@atelier-nova.fr', '04 78 00 12 34', 'FAC-2026', 30, '3 fois le taux d’intérêt légal', 'business', false, 'Camille Robert', 3)
 ON CONFLICT (id) DO NOTHING;
 
 INSERT INTO parties (id, company_id, kind, name, contact, email, phone, address, postal_code, city, siren, siret, vat_number, regime, status, tags, consent, consent_date, retention_until, notes, last_activity, total_billed)

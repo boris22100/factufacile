@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { demoData } from '../src/data';
 import { documentToUbl, documentsToCsv, documentsToFec, documentTotals } from '../src/lib/utils';
+import { companySetupError, getBillableParties, getPageLabels, normalizeCompany } from '../src/lib/workspace';
+import type { Company } from '../src/types';
 
 describe('calculs de facturation', () => {
   it('calcule le HT, la TVA et le TTC ligne par ligne', () => {
@@ -54,5 +56,36 @@ describe('exports comptables', () => {
     expect(xml).toContain('Client &lt;Test&gt; &amp; Co');
     expect(xml).toContain('Prestation &lt;VIP&gt; &amp; &quot;sur mesure&quot;');
     expect(xml).not.toContain('Prestation <VIP>');
+  });
+});
+
+describe('paramétrage de l’espace de travail', () => {
+  it('conserve la compatibilité avec les anciennes configurations locales', () => {
+    const company = normalizeCompany({ name: 'Ancienne structure' } as Company);
+    expect(company.profile).toBe('business');
+    expect(company.setupCompleted).toBe(true);
+    expect(company.ownerName).toBe('Responsable');
+    expect(company.retentionYears).toBe(3);
+  });
+
+  it('utilise des libellés distincts pour les patients et les clients payeurs', () => {
+    const labels = getPageLabels({ ...demoData.company, profile: 'paramedical' });
+    expect(labels.patients).toBe('Patients');
+    expect(labels.clients).toBe('Clients & payeurs');
+  });
+
+  it('réserve les patients au profil paramédical dans les destinataires', () => {
+    const patient = { ...demoData.parties[0], id: 'patient-1', kind: 'patient' as const };
+    const data = { ...demoData, parties: [patient, ...demoData.parties] };
+    const paramedical = { ...data, company: { ...data.company, profile: 'paramedical' as const } };
+    const business = { ...data, company: { ...data.company, profile: 'business' as const } };
+    expect(getBillableParties(paramedical).some((party) => party.id === 'patient-1')).toBe(true);
+    expect(getBillableParties(business).some((party) => party.id === 'patient-1')).toBe(false);
+  });
+
+  it('exige la profession et les informations essentielles au paramétrage', () => {
+    const company = { ...demoData.company, profile: 'paramedical' as const, setupCompleted: true, ownerName: 'Alex Martin', profession: '' };
+    expect(companySetupError(company)).toContain('profession');
+    expect(companySetupError({ ...company, profession: 'Infirmier' })).toBe('');
   });
 });

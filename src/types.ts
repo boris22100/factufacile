@@ -1,5 +1,6 @@
-export type PageId = 'dashboard' | 'clients' | 'suppliers' | 'agenda' | 'interventions' | 'invoices' | 'exports' | 'compliance' | 'settings';
-export type PartyKind = 'client' | 'supplier';
+export type PageId = 'dashboard' | 'clients' | 'patients' | 'suppliers' | 'agenda' | 'interventions' | 'invoices' | 'exports' | 'compliance' | 'settings';
+export type PartyKind = 'client' | 'patient' | 'supplier';
+export type WorkspaceProfile = 'business' | 'paramedical';
 export type FiscalRegime = 'BIC' | 'BNC';
 export type PartyStatus = 'Actif' | 'Prospect' | 'Archivé';
 export type EventKind = 'Rendez-vous' | 'Intervention' | 'Réunion' | 'Échéance';
@@ -10,6 +11,13 @@ export type Theme = 'light' | 'dark';
 export type TabOrientation = 'horizontal' | 'vertical';
 
 export interface Company {
+  profile: WorkspaceProfile;
+  setupCompleted: boolean;
+  ownerName: string;
+  profession: string;
+  professionalId: string;
+  practiceType: string;
+  retentionYears: number;
   name: string;
   legalName: string;
   siren: string;
