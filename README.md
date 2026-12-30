@@ -34,6 +34,10 @@ docker compose up -d
 
 Le Compose utilise l’image préconstruite sans la reconstruire. Le mode démo y est désactivé et le healthcheck échoue tant que la base n’est pas initialisée. Le port est publié sur `127.0.0.1` par défaut, derrière un reverse proxy si nécessaire.
 
+### Publication GHCR
+
+Le workflow manuel **Publish GHCR** publie une image privée avec `packages: write`. Le lancer depuis GitHub Actions, puis utiliser la commande `docker pull` affichée ; une authentification GHCR sera requise.
+
 ## Vérifications
 
 ```bash
