@@ -17,7 +17,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  security:
+    uses: ./.github/workflows/security.yml
+    secrets: inherit
   verify:
+    needs: security
+    if: always() && needs.security.result != 'failure' && needs.security.result != 'cancelled'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

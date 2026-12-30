@@ -18,7 +18,11 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  security:
+    uses: ./.github/workflows/security.yml
+    secrets: inherit
   publish:
+    needs: security
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

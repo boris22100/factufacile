@@ -1,0 +1,69 @@
+name: Security
+
+on:
+  workflow_call:
+    inputs:
+      cvss-threshold:
+        description: Score CVSS base à partir duquel le build est bloqué
+        required: false
+        default: '7.0'
+        type: string
+    secrets:
+      VC_TOKEN:
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  vulncheck:
+    name: VulnCheck
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+      - name: Scan with VulnCheck
+        id: vulncheck
+        uses: vulncheck-oss/action@v1.4.0
+        with:
+          command: scan
+          token: ${{ secrets.VC_TOKEN }}
+          scan-path: ./
+          scan-cvss-base-threshold: ${{ inputs.cvss-threshold }}
+          scan-cve-details: 'true'
+          disable-pr-comment: 'true'
+          fail-on-unprocessed: 'true'
+      - name: Fail on malicious packages and known exploited vulnerabilities
+        if: always()
+        env:
+          SCAN_OUTPUT: ${{ steps.vulncheck.outputs.scan-output }}
+        run: |
+          [ -n "$SCAN_OUTPUT" ] || exit 0
+          printf '%s' "$SCAN_OUTPUT" | jq -e '(.malicious // []) | length == 0' > /dev/null || {
+            echo "::error::Packages flagged as malicious by VulnCheck:"
+            printf '%s' "$SCAN_OUTPUT" | jq -r '.malicious[] | "  \(.purl)  \(.source // "")"'
+            exit 1
+          }
+          printf '%s' "$SCAN_OUTPUT" | jq -e '[(.vulnerabilities // [])[] | select(.in_kev)] | length == 0' > /dev/null || {
+            echo "::error::Known exploited vulnerabilities detected:"
+            printf '%s' "$SCAN_OUTPUT" | jq -r '(.vulnerabilities // [])[] | select(.in_kev) | "  \(.cve)  \(.name)@\(.version)"'
+            exit 1
+          }
+      - name: Save scan results
+        if: always()
+        env:
+          SCAN_OUTPUT: ${{ steps.vulncheck.outputs.scan-output }}
+        run: |
+          if [ -n "$SCAN_OUTPUT" ]; then
+            printf '%s' "$SCAN_OUTPUT" > vulncheck-scan.json
+          fi
+      - name: Upload scan results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vulncheck-scan-${{ github.run_id }}-${{ github.run_attempt }}
+          path: vulncheck-scan.json
+          if-no-files-found: ignore
+          retention-days: 7
