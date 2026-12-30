@@ -1,0 +1,163 @@
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+
+CREATE TABLE IF NOT EXISTS companies (
+  id text PRIMARY KEY DEFAULT 'default',
+  name text NOT NULL,
+  legal_name text NOT NULL,
+  siren text NOT NULL DEFAULT '',
+  siret text NOT NULL DEFAULT '',
+  vat_number text NOT NULL DEFAULT '',
+  regime text NOT NULL CHECK (regime IN ('BIC', 'BNC')),
+  address text NOT NULL DEFAULT '',
+  postal_code text NOT NULL DEFAULT '',
+  city text NOT NULL DEFAULT '',
+  email text NOT NULL DEFAULT '',
+  phone text NOT NULL DEFAULT '',
+  invoice_prefix text NOT NULL,
+  payment_delay integer NOT NULL DEFAULT 30 CHECK (payment_delay >= 0),
+  late_penalty text NOT NULL DEFAULT '',
+  pdp text NOT NULL DEFAULT 'Non configurée',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS parties (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  kind text NOT NULL CHECK (kind IN ('client', 'supplier')),
+  name text NOT NULL,
+  contact text NOT NULL DEFAULT '',
+  email text NOT NULL DEFAULT '',
+  phone text NOT NULL DEFAULT '',
+  address text NOT NULL DEFAULT '',
+  postal_code text NOT NULL DEFAULT '',
+  city text NOT NULL DEFAULT '',
+  country text NOT NULL DEFAULT 'France',
+  siren text NOT NULL DEFAULT '',
+  siret text NOT NULL DEFAULT '',
+  vat_number text NOT NULL DEFAULT '',
+  regime text NOT NULL CHECK (regime IN ('BIC', 'BNC')),
+  status text NOT NULL CHECK (status IN ('Actif', 'Prospect', 'Archivé')),
+  tags jsonb NOT NULL DEFAULT '[]'::jsonb,
+  consent boolean NOT NULL DEFAULT false,
+  consent_date date,
+  retention_until date,
+  notes text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_activity date,
+  total_billed numeric(14,2) NOT NULL DEFAULT 0 CHECK (total_billed >= 0),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS consent_records (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  party_id text NOT NULL REFERENCES parties(id) ON DELETE CASCADE,
+  purpose text NOT NULL,
+  granted boolean NOT NULL,
+  source text NOT NULL DEFAULT '',
+  recorded_at timestamptz NOT NULL DEFAULT now(),
+  expires_at date
+);
+
+CREATE TABLE IF NOT EXISTS gdpr_requests (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  party_id text REFERENCES parties(id) ON DELETE SET NULL,
+  request_type text NOT NULL CHECK (request_type IN ('access', 'rectification', 'erasure', 'portability', 'opposition')),
+  status text NOT NULL DEFAULT 'received' CHECK (status IN ('received', 'in_progress', 'completed', 'rejected')),
+  details text NOT NULL DEFAULT '',
+  requested_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz
+);
+
+CREATE TABLE IF NOT EXISTS events (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  party_id text REFERENCES parties(id) ON DELETE SET NULL,
+  party_name text NOT NULL DEFAULT '',
+  title text NOT NULL,
+  type text NOT NULL CHECK (type IN ('Rendez-vous', 'Intervention', 'Réunion', 'Échéance')),
+  event_date date NOT NULL,
+  start_time text NOT NULL,
+  end_time text NOT NULL,
+  location text NOT NULL DEFAULT '',
+  status text NOT NULL CHECK (status IN ('Planifié', 'Confirmé', 'Terminé', 'Annulé')),
+  description text NOT NULL DEFAULT '',
+  amount numeric(14,2) NOT NULL DEFAULT 0 CHECK (amount >= 0),
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS documents (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  party_id text REFERENCES parties(id) ON DELETE SET NULL,
+  party_name text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('invoice', 'quote', 'credit')),
+  number text NOT NULL,
+  issue_date date NOT NULL,
+  due_date date NOT NULL,
+  status text NOT NULL CHECK (status IN ('Brouillon', 'Envoyée', 'Payée', 'En retard', 'Accepté', 'Refusé', 'Avoir')),
+  regime text NOT NULL CHECK (regime IN ('BIC', 'BNC')),
+  notes text NOT NULL DEFAULT '',
+  payment_method text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now(),
+  sent_at timestamptz,
+  paid_at timestamptz,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company_id, number)
+);
+
+CREATE TABLE IF NOT EXISTS document_lines (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  document_id text NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  position integer NOT NULL DEFAULT 0,
+  description text NOT NULL,
+  quantity numeric(12,2) NOT NULL CHECK (quantity > 0),
+  unit_price numeric(14,2) NOT NULL CHECK (unit_price >= 0),
+  vat_rate numeric(5,2) NOT NULL CHECK (vat_rate IN (0, 2.1, 5.5, 10, 20))
+);
+
+CREATE TABLE IF NOT EXISTS exports (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  format text NOT NULL,
+  status text NOT NULL CHECK (status IN ('Généré', 'Envoyé', 'Erreur')),
+  size text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  actor text NOT NULL DEFAULT 'system',
+  action text NOT NULL,
+  entity_type text NOT NULL,
+  entity_id text NOT NULL,
+  payload jsonb NOT NULL DEFAULT '{}'::jsonb,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS parties_company_kind_idx ON parties(company_id, kind);
+CREATE INDEX IF NOT EXISTS parties_name_idx ON parties(company_id, name);
+CREATE INDEX IF NOT EXISTS events_company_date_idx ON events(company_id, event_date, start_time);
+CREATE INDEX IF NOT EXISTS documents_company_issue_idx ON documents(company_id, issue_date DESC);
+CREATE INDEX IF NOT EXISTS documents_party_idx ON documents(party_id);
+CREATE INDEX IF NOT EXISTS document_lines_document_idx ON document_lines(document_id, position);
+CREATE INDEX IF NOT EXISTS audit_logs_entity_idx ON audit_logs(company_id, entity_type, entity_id, created_at DESC);
+
+CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS trigger AS $$
+BEGIN
+  NEW.updated_at = now();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS companies_touch ON companies;
+CREATE TRIGGER companies_touch BEFORE UPDATE ON companies FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+DROP TRIGGER IF EXISTS parties_touch ON parties;
+CREATE TRIGGER parties_touch BEFORE UPDATE ON parties FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+DROP TRIGGER IF EXISTS events_touch ON events;
+CREATE TRIGGER events_touch BEFORE UPDATE ON events FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+DROP TRIGGER IF EXISTS documents_touch ON documents;
+CREATE TRIGGER documents_touch BEFORE UPDATE ON documents FOR EACH ROW EXECUTE FUNCTION touch_updated_at();

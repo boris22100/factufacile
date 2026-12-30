@@ -1,0 +1,205 @@
+import { useCallback, useEffect, useState } from 'react';
+import { CalendarDays, CheckCircle2, FileText, Plus, UserRound, Users, Wrench, X } from 'lucide-react';
+import Shell from './components/Shell';
+import { Button, Modal } from './components/UI';
+import { DocumentFormModal, EventFormModal, PartyFormModal } from './components/Forms';
+import Dashboard from './pages/Dashboard';
+import Contacts from './pages/Contacts';
+import Agenda from './pages/Agenda';
+import Invoices from './pages/Invoices';
+import Exports from './pages/Exports';
+import Compliance from './pages/Compliance';
+import Settings from './pages/Settings';
+import { demoData } from './data';
+import { createId, pageLabels } from './lib/utils';
+import type { AppData, BusinessDocument, CalendarEvent, Company, DocumentKind, EventKind, ExportRecord, PageId, Party, PartyKind, TabItem, TabOrientation, Theme } from './types';
+import './styles.css';
+import './styles-pages.css';
+import './styles-responsive.css';
+
+type ModalState = { type: 'quick' } | { type: 'party'; kind: PartyKind } | { type: 'event'; eventType?: EventKind; event?: CalendarEvent } | { type: 'document'; kind: DocumentKind; event?: CalendarEvent };
+
+const storageKey = 'factufacile-demo-data';
+const themeKey = 'factufacile-theme';
+const orientationKey = 'factufacile-tab-orientation';
+
+const loadData = (): AppData => {
+  if (typeof window === 'undefined') return demoData;
+  try {
+    const stored = window.localStorage.getItem(storageKey);
+    return stored ? JSON.parse(stored) as AppData : demoData;
+  } catch {
+    return demoData;
+  }
+};
+
+const loadTheme = (): Theme => {
+  if (typeof window === 'undefined') return 'light';
+  return window.localStorage.getItem(themeKey) === 'dark' ? 'dark' : 'light';
+};
+
+const loadOrientation = (): TabOrientation => {
+  if (typeof window === 'undefined') return 'horizontal';
+  return window.localStorage.getItem(orientationKey) === 'vertical' ? 'vertical' : 'horizontal';
+};
+
+const nextDocumentNumber = (data: AppData, kind: DocumentKind) => {
+  const year = new Date().getFullYear();
+  const prefix = kind === 'invoice' ? data.company.invoicePrefix : kind === 'quote' ? `DEV-${year}` : `AVO-${year}`;
+  const highest = data.documents.filter((document) => document.kind === kind && document.number.startsWith(prefix)).reduce((max, document) => {
+    const suffix = Number(document.number.match(/(\d+)$/)?.[1] ?? 0);
+    return Math.max(max, suffix);
+  }, 0);
+  return `${prefix}-${String(highest + 1).padStart(4, '0')}`;
+};
+
+async function apiSend(path: string, method: string, body?: unknown) {
+  try {
+    await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+  } catch {
+    return;
+  }
+}
+
+export default function App() {
+  const [data, setData] = useState<AppData>(loadData);
+  const [hasStoredData] = useState(() => typeof window !== 'undefined' && Boolean(window.localStorage.getItem(storageKey)));
+  const [activePage, setActivePage] = useState<PageId>('dashboard');
+  const [tabs, setTabs] = useState<TabItem[]>([{ id: 'dashboard', label: pageLabels.dashboard, icon: 'dashboard' }]);
+  const [theme, setTheme] = useState<Theme>(loadTheme);
+  const [orientation, setOrientation] = useState<TabOrientation>(loadOrientation);
+  const [connection, setConnection] = useState('Démo');
+  const [modal, setModal] = useState<ModalState | null>(null);
+  const [selectedPartyId, setSelectedPartyId] = useState('');
+  const [selectedEventId, setSelectedEventId] = useState('');
+  const [selectedDocumentId, setSelectedDocumentId] = useState('');
+  const [toast, setToast] = useState('');
+
+  const notify = useCallback((message: string) => {
+    setToast(message);
+    window.setTimeout(() => setToast(''), 3600);
+  }, []);
+
+  useEffect(() => { window.localStorage.setItem(storageKey, JSON.stringify(data)); }, [data]);
+  useEffect(() => { window.localStorage.setItem(themeKey, theme); }, [theme]);
+  useEffect(() => { window.localStorage.setItem(orientationKey, orientation); }, [orientation]);
+  useEffect(() => {
+    let cancelled = false;
+    const loadRemote = async () => {
+      try {
+        const healthResponse = await fetch('/api/health');
+        const health = await healthResponse.json() as { database?: string };
+        const isPostgres = health.database === 'postgresql';
+        if (cancelled) return;
+        setConnection(isPostgres ? 'PostgreSQL' : 'Démo');
+        if (isPostgres || !hasStoredData) {
+          const response = await fetch('/api/bootstrap');
+          if (!response.ok) throw new Error('API indisponible');
+          const remote = await response.json() as AppData;
+          if (!cancelled && remote?.parties && remote?.documents) setData(remote);
+        }
+      } catch {
+        if (!cancelled) setConnection('Démo');
+      }
+    };
+    void loadRemote();
+    return () => { cancelled = true; };
+  }, [hasStoredData]);
+
+  const navigate = useCallback((page: PageId) => {
+    setActivePage(page);
+    setTabs((current) => current.some((tab) => tab.id === page) ? current : [...current, { id: page, label: pageLabels[page], icon: page }]);
+  }, []);
+
+  const closeTab = (page: PageId) => {
+    if (tabs.length === 1) return;
+    const next = tabs.filter((tab) => tab.id !== page);
+    setTabs(next);
+    if (activePage === page) setActivePage(next[next.length - 1].id);
+  };
+
+  const searchSelect = (page: PageId, id: string) => {
+    navigate(page);
+    setSelectedPartyId(page === 'clients' || page === 'suppliers' ? id : '');
+    setSelectedEventId(page === 'agenda' || page === 'interventions' ? id : '');
+    setSelectedDocumentId(page === 'invoices' ? id : '');
+  };
+
+  const saveParty = (party: Party) => {
+    setData((current) => ({ ...current, parties: [party, ...current.parties] }));
+    setModal(null);
+    navigate(party.kind === 'client' ? 'clients' : 'suppliers');
+    notify(`${party.name} ajouté à votre annuaire`);
+    void apiSend('/api/parties', 'POST', party);
+  };
+  const updateParty = (party: Party) => {
+    setData((current) => ({ ...current, parties: current.parties.map((item) => item.id === party.id ? party : item) }));
+    void apiSend(`/api/parties/${party.id}`, 'PUT', party);
+  };
+  const deleteParty = (id: string) => {
+    setData((current) => ({ ...current, parties: current.parties.filter((party) => party.id !== id) }));
+    void apiSend(`/api/parties/${id}`, 'DELETE');
+  };
+  const saveEvent = (event: CalendarEvent) => {
+    setData((current) => ({ ...current, events: current.events.some((item) => item.id === event.id) ? current.events.map((item) => item.id === event.id ? event : item) : [...current.events, event] }));
+    setModal(null);
+    navigate(event.type === 'Intervention' ? 'interventions' : 'agenda');
+    notify(`${event.title} enregistré dans l’agenda`);
+    void apiSend(`/api/events${event.id.startsWith('event-') && data.events.some((item) => item.id === event.id) ? `/${event.id}` : ''}`, event.id.startsWith('event-') && data.events.some((item) => item.id === event.id) ? 'PUT' : 'POST', event);
+  };
+  const updateEvent = (event: CalendarEvent) => {
+    setData((current) => ({ ...current, events: current.events.map((item) => item.id === event.id ? event : item) }));
+    void apiSend(`/api/events/${event.id}`, 'PUT', event);
+  };
+  const saveDocument = (document: BusinessDocument) => {
+    const newDocument = { ...document, id: createId('doc'), number: nextDocumentNumber(data, document.kind), createdAt: new Date().toISOString() };
+    setData((current) => ({ ...current, documents: [newDocument, ...current.documents] }));
+    setModal(null);
+    navigate('invoices');
+    setSelectedDocumentId(newDocument.id);
+    notify(`${newDocument.number} créé avec succès`);
+    void apiSend('/api/documents', 'POST', newDocument);
+  };
+  const updateDocument = (document: BusinessDocument) => {
+    setData((current) => ({ ...current, documents: current.documents.map((item) => item.id === document.id ? document : item) }));
+    void apiSend(`/api/documents/${document.id}`, 'PUT', document);
+  };
+  const deleteDocument = (id: string) => {
+    setData((current) => ({ ...current, documents: current.documents.filter((document) => document.id !== id) }));
+    void apiSend(`/api/documents/${id}`, 'DELETE');
+  };
+  const convertDocument = (document: BusinessDocument) => {
+    const converted: BusinessDocument = { ...document, id: createId('doc'), kind: 'invoice', number: nextDocumentNumber(data, 'invoice'), status: 'Brouillon', issueDate: new Date().toISOString().slice(0, 10), dueDate: new Date(Date.now() + data.company.paymentDelay * 86400000).toISOString().slice(0, 10), createdAt: new Date().toISOString(), sentAt: undefined, paidAt: undefined, notes: `Facture issue du devis ${document.number}. ${document.notes}` };
+    setData((current) => ({ ...current, documents: [converted, ...current.documents] }));
+    navigate('invoices');
+    setSelectedDocumentId(converted.id);
+    notify(`${document.number} transformé en ${converted.number}`);
+    void apiSend('/api/documents', 'POST', converted);
+  };
+  const addExport = (record: ExportRecord) => {
+    setData((current) => ({ ...current, exports: [record, ...current.exports] }));
+    void apiSend('/api/exports', 'POST', record);
+  };
+  const updateCompany = (company: Company) => {
+    setData((current) => ({ ...current, company }));
+    void apiSend('/api/company', 'PUT', company);
+  };
+
+  let pageContent;
+  if (activePage === 'dashboard') pageContent = <Dashboard data={data} onNavigate={navigate} onNewInvoice={() => setModal({ type: 'document', kind: 'invoice' })} onNewEvent={() => setModal({ type: 'event', eventType: 'Rendez-vous' })} onSelectDocument={(id) => searchSelect('invoices', id)} />;
+  else if (activePage === 'clients' || activePage === 'suppliers') pageContent = <Contacts data={data} kind={activePage === 'clients' ? 'client' : 'supplier'} selectedId={selectedPartyId} onAdd={() => setModal({ type: 'party', kind: activePage === 'clients' ? 'client' : 'supplier' })} onUpdate={updateParty} onDelete={deleteParty} onClearSelection={() => setSelectedPartyId('')} notify={notify} />;
+  else if (activePage === 'agenda' || activePage === 'interventions') pageContent = <Agenda data={data} mode={activePage === 'agenda' ? 'agenda' : 'interventions'} selectedId={selectedEventId} onAdd={(eventType) => setModal({ type: 'event', eventType })} onUpdate={updateEvent} onCreateInvoice={(event) => setModal({ type: 'document', kind: 'invoice', event })} onClearSelection={() => setSelectedEventId('')} notify={notify} />;
+  else if (activePage === 'invoices') pageContent = <Invoices data={data} selectedId={selectedDocumentId} onNew={(kind) => setModal({ type: 'document', kind })} onUpdate={updateDocument} onDelete={deleteDocument} onConvert={convertDocument} onClearSelection={() => setSelectedDocumentId('')} notify={notify} />;
+  else if (activePage === 'exports') pageContent = <Exports data={data} onAddExport={addExport} notify={notify} onNavigateCompliance={() => navigate('compliance')} />;
+  else if (activePage === 'compliance') pageContent = <Compliance data={data} onUpdateCompany={updateCompany} notify={notify} />;
+  else pageContent = <Settings data={data} theme={theme} orientation={orientation} connection={connection} onTheme={setTheme} onOrientation={setOrientation} onSaveCompany={updateCompany} notify={notify} />;
+
+  return <>
+    <Shell data={data} activePage={activePage} tabs={tabs} theme={theme} orientation={orientation} connection={connection} onNavigate={navigate} onCloseTab={closeTab} onToggleTheme={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} onToggleOrientation={() => setOrientation((current) => current === 'horizontal' ? 'vertical' : 'horizontal')} onQuickCreate={() => setModal({ type: 'quick' })} onSearchSelect={searchSelect}>{pageContent}</Shell>
+    {modal?.type === 'quick' && <Modal title="Que souhaitez-vous créer ?" description="Une action rapide, sans quitter votre espace de travail." onClose={() => setModal(null)}><div className="quick-create-grid"><button onClick={() => setModal({ type: 'party', kind: 'client' })}><span className="quick-icon violet"><UserRound size={22} /></span><strong>Un client</strong><small>Ajouter une fiche et son consentement</small><Plus size={16} /></button><button onClick={() => setModal({ type: 'event', eventType: 'Rendez-vous' })}><span className="quick-icon blue"><CalendarDays size={22} /></span><strong>Un rendez-vous</strong><small>Planifier un échange ou une échéance</small><Plus size={16} /></button><button onClick={() => setModal({ type: 'event', eventType: 'Intervention' })}><span className="quick-icon green"><Wrench size={22} /></span><strong>Une intervention</strong><small>Organiser une intervention facturable</small><Plus size={16} /></button><button onClick={() => setModal({ type: 'document', kind: 'invoice' })}><span className="quick-icon orange"><FileText size={22} /></span><strong>Une facture</strong><small>Créer un document avec TVA et échéance</small><Plus size={16} /></button></div><div className="quick-create-footer"><Users size={15} /><span>Besoin d’un fournisseur ou d’un devis ? Utilisez les boutons dédiés dans chaque espace.</span></div></Modal>}
+    {modal?.type === 'party' && <PartyFormModal kind={modal.kind} onClose={() => setModal(null)} onSave={saveParty} />}
+    {modal?.type === 'event' && <EventFormModal data={data} initialType={modal.eventType} initialEvent={modal.event} onClose={() => setModal(null)} onSave={saveEvent} />}
+    {modal?.type === 'document' && <DocumentFormModal data={data} kind={modal.kind} initialEvent={modal.event} onClose={() => setModal(null)} onSave={saveDocument} />}
+    {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button onClick={() => setToast('')} aria-label="Fermer la notification"><X size={15} /></button></div>}
+  </>;
+}
