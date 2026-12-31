@@ -7,6 +7,7 @@ export const pageLabels: Record<PageId, string> = {
   suppliers: 'Fournisseurs',
   agenda: 'Agenda',
   interventions: 'Interventions',
+  catalog: 'Catalogue',
   invoices: 'Facturation',
   exports: 'Exports comptables',
   compliance: 'Conformité',

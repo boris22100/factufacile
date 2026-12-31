@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import {
   Bell, CalendarDays, Check, ChevronDown, CircleHelp, Download, FileText, HeartPulse, LayoutDashboard,
-  Menu, Moon, PanelLeft, PanelTop, Plus, Search, Settings, ShieldCheck, Sun, Truck,
+  Menu, Moon, Package, PanelLeft, PanelTop, Plus, Search, Settings, ShieldCheck, Sun, Truck,
   Users, Wrench, X, type LucideIcon,
 } from 'lucide-react';
 import type { AppData, PageId, TabItem, TabOrientation, Theme } from '../types';
@@ -20,13 +20,13 @@ const navigationFor = (data: AppData): { label: string; items: { id: PageId; lab
       { id: 'suppliers', label: labels.suppliers, icon: Truck },
     ] },
     { label: 'Activité', items: [{ id: 'agenda', label: labels.agenda, icon: CalendarDays }, { id: 'interventions', label: labels.interventions, icon: Wrench }] },
-    { label: 'Gestion', items: [{ id: 'invoices', label: labels.invoices, icon: FileText }, { id: 'exports', label: labels.exports, icon: Download }, { id: 'compliance', label: labels.compliance, icon: ShieldCheck }] },
+    { label: 'Gestion', items: [{ id: 'catalog', label: labels.catalog, icon: Package }, { id: 'invoices', label: labels.invoices, icon: FileText }, { id: 'exports', label: labels.exports, icon: Download }, { id: 'compliance', label: labels.compliance, icon: ShieldCheck }] },
   ];
 };
 
 const tabIcons: Record<PageId, LucideIcon> = {
   dashboard: LayoutDashboard, clients: Users, patients: HeartPulse, suppliers: Truck, agenda: CalendarDays, interventions: Wrench,
-  invoices: FileText, exports: Download, compliance: ShieldCheck, settings: Settings,
+  catalog: Package, invoices: FileText, exports: Download, compliance: ShieldCheck, settings: Settings,
 };
 
 interface ShellProps {

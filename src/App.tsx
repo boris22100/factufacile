@@ -4,9 +4,11 @@ import Shell from './components/Shell';
 import SetupWizard from './components/SetupWizard';
 import { Button, Modal } from './components/UI';
 import { DocumentFormModal, EventFormModal, PartyFormModal } from './components/Forms';
+import CatalogFormModal from './components/CatalogFormModal';
 import Dashboard from './pages/Dashboard';
 import Contacts from './pages/Contacts';
 import Agenda from './pages/Agenda';
+import Catalog from './pages/Catalog';
 import Invoices from './pages/Invoices';
 import Exports from './pages/Exports';
 import Compliance from './pages/Compliance';
@@ -14,13 +16,13 @@ import Settings from './pages/Settings';
 import { demoData } from './data';
 import { createId } from './lib/utils';
 import { getPageLabels, isParamedical, normalizeAppData, normalizeCompany, partyPage } from './lib/workspace';
-import type { AppData, BusinessDocument, CalendarEvent, Company, DocumentKind, EventKind, ExportRecord, PageId, Party, PartyKind, TabItem, TabOrientation, Theme } from './types';
+import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentKind, EventKind, ExportRecord, PageId, Party, PartyKind, TabItem, TabOrientation, Theme } from './types';
 import './styles.css';
 import './styles-pages.css';
 import './styles-responsive.css';
 import './styles-setup.css';
 
-type ModalState = { type: 'quick' } | { type: 'party'; kind: PartyKind } | { type: 'event'; eventType?: EventKind; eventDate?: string; event?: CalendarEvent } | { type: 'document'; kind: DocumentKind; event?: CalendarEvent };
+type ModalState = { type: 'quick' } | { type: 'party'; kind: PartyKind } | { type: 'event'; eventType?: EventKind; eventDate?: string; event?: CalendarEvent } | { type: 'document'; kind: DocumentKind; event?: CalendarEvent } | { type: 'catalog'; item?: CatalogItem };
 
 const storageKey = 'factufacile-demo-data';
 const themeKey = 'factufacile-theme';
@@ -155,6 +157,20 @@ export default function App() {
     setData((current) => ({ ...current, events: current.events.map((item) => item.id === event.id ? event : item) }));
     void apiSend(`/api/events/${event.id}`, 'PUT', event);
   };
+  const saveCatalogItem = (item: CatalogItem) => {
+    const exists = (data.catalog ?? []).some((current) => current.id === item.id);
+    setData((current) => ({ ...current, catalog: exists ? (current.catalog ?? []).map((currentItem) => currentItem.id === item.id ? item : currentItem) : [item, ...(current.catalog ?? [])] }));
+    setModal(null);
+    navigate('catalog');
+    notify(`${item.name} ${exists ? 'mis à jour' : 'ajouté au catalogue'}`);
+    void apiSend(exists ? `/api/catalog/${item.id}` : '/api/catalog', exists ? 'PUT' : 'POST', item);
+  };
+  const deleteCatalogItem = (id: string) => {
+    setData((current) => ({ ...current, catalog: (current.catalog ?? []).filter((item) => item.id !== id) }));
+    setModal(null);
+    notify('Article supprimé du catalogue');
+    void apiSend(`/api/catalog/${id}`, 'DELETE');
+  };
   const saveDocument = (document: BusinessDocument) => {
     const newDocument = { ...document, id: createId('doc'), number: nextDocumentNumber(data, document.kind), createdAt: new Date().toISOString() };
     setData((current) => ({ ...current, documents: [newDocument, ...current.documents] }));
@@ -212,6 +228,7 @@ export default function App() {
       parties: keepDemoData ? current.parties : [],
       events: keepDemoData ? current.events : [],
       documents: keepDemoData ? current.documents : [],
+      catalog: keepDemoData ? current.catalog : [],
       exports: keepDemoData ? current.exports : [],
     }));
     setTabs([{ id: 'dashboard', label: getPageLabels(nextCompany).dashboard, icon: 'dashboard' }]);
@@ -228,6 +245,7 @@ export default function App() {
     pageContent = <Contacts data={data} kind={kind} selectedId={selectedPartyId} onAdd={() => setModal({ type: 'party', kind })} onUpdate={updateParty} onDelete={deleteParty} onClearSelection={() => setSelectedPartyId('')} notify={notify} />;
   }
   else if (activePage === 'agenda' || activePage === 'interventions') pageContent = <Agenda data={data} mode={activePage === 'agenda' ? 'agenda' : 'interventions'} selectedId={selectedEventId} onAdd={(eventType, eventDate) => setModal({ type: 'event', eventType, eventDate })} onUpdate={updateEvent} onCreateInvoice={(event) => setModal({ type: 'document', kind: 'invoice', event })} onClearSelection={() => setSelectedEventId('')} notify={notify} />;
+  else if (activePage === 'catalog') pageContent = <Catalog data={data} onAdd={() => setModal({ type: 'catalog' })} onEdit={(item) => setModal({ type: 'catalog', item })} />;
   else if (activePage === 'invoices') pageContent = <Invoices data={data} selectedId={selectedDocumentId} onNew={(kind) => setModal({ type: 'document', kind })} onUpdate={updateDocument} onDelete={deleteDocument} onConvert={convertDocument} onClearSelection={() => setSelectedDocumentId('')} notify={notify} />;
   else if (activePage === 'exports') pageContent = <Exports data={data} onAddExport={addExport} notify={notify} onNavigateCompliance={() => navigate('compliance')} />;
   else if (activePage === 'compliance') pageContent = <Compliance data={data} onUpdateCompany={updateCompany} notify={notify} />;
@@ -239,6 +257,7 @@ export default function App() {
     {modal?.type === 'party' && <PartyFormModal company={data.company} kind={modal.kind} onClose={() => setModal(null)} onSave={saveParty} />}
     {modal?.type === 'event' && <EventFormModal data={data} initialType={modal.eventType} initialDate={modal.eventDate} initialEvent={modal.event} onClose={() => setModal(null)} onSave={saveEvent} />}
     {modal?.type === 'document' && <DocumentFormModal data={data} kind={modal.kind} initialEvent={modal.event} onClose={() => setModal(null)} onSave={saveDocument} />}
+    {modal?.type === 'catalog' && <CatalogFormModal item={modal.item} onClose={() => setModal(null)} onSave={saveCatalogItem} onDelete={deleteCatalogItem} />}
     {toast && <div className="toast" role="status"><CheckCircle2 size={18} /><span>{toast}</span><button onClick={() => setToast('')} aria-label="Fermer la notification"><X size={15} /></button></div>}
   </>;
 }

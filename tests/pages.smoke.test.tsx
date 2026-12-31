@@ -11,6 +11,8 @@ import Compliance from '../src/pages/Compliance';
 import Settings from '../src/pages/Settings';
 import { DocumentFormModal, EventFormModal, PartyFormModal } from '../src/components/Forms';
 import PaymentModal from '../src/components/PaymentModal';
+import Catalog from '../src/pages/Catalog';
+import CatalogFormModal from '../src/components/CatalogFormModal';
 
 const notify = () => undefined;
 const noop = () => undefined;
@@ -58,6 +60,16 @@ describe('rendu des écrans métier', () => {
     expect(modal).toContain('Reste à payer');
     expect(modal).toContain('Enregistrer le paiement');
     expect(modal).toContain('value="3000.00"');
+  });
+
+  it('rend le catalogue et son sélecteur dans les documents', () => {
+    const page = renderToString(<Catalog data={demoData} onAdd={noop} onEdit={noop} />);
+    const form = renderToString(<CatalogFormModal onClose={noop} onSave={noop} onDelete={noop} />);
+    const document = renderToString(<DocumentFormModal data={demoData} kind="invoice" onClose={noop} onSave={noop} />);
+    expect(page).toContain('Accompagnement mensuel');
+    expect(form).toContain('Prix unitaire HT');
+    expect(document).toContain('Ajouter depuis le catalogue');
+    expect(document).toContain('Accompagnement mensuel');
   });
 
   it('ne montre pas les indicateurs de démo dans un espace vierge', () => {

@@ -149,6 +149,20 @@ CREATE TABLE IF NOT EXISTS document_payments (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS catalog_items (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  description text NOT NULL DEFAULT '',
+  kind text NOT NULL CHECK (kind IN ('Produit', 'Prestation')),
+  unit text NOT NULL DEFAULT 'Unité',
+  unit_price numeric(14,2) NOT NULL CHECK (unit_price >= 0),
+  vat_rate numeric(5,2) NOT NULL CHECK (vat_rate IN (0, 2.1, 5.5, 10, 20)),
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS exports (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -177,6 +191,7 @@ CREATE INDEX IF NOT EXISTS documents_company_issue_idx ON documents(company_id, 
 CREATE INDEX IF NOT EXISTS documents_party_idx ON documents(party_id);
 CREATE INDEX IF NOT EXISTS document_lines_document_idx ON document_lines(document_id, position);
 CREATE INDEX IF NOT EXISTS document_payments_document_idx ON document_payments(document_id, payment_date);
+CREATE INDEX IF NOT EXISTS catalog_items_company_idx ON catalog_items(company_id, active, name);
 CREATE INDEX IF NOT EXISTS audit_logs_entity_idx ON audit_logs(company_id, entity_type, entity_id, created_at DESC);
 
 CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS trigger AS $$
@@ -194,3 +209,5 @@ DROP TRIGGER IF EXISTS events_touch ON events;
 CREATE TRIGGER events_touch BEFORE UPDATE ON events FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 DROP TRIGGER IF EXISTS documents_touch ON documents;
 CREATE TRIGGER documents_touch BEFORE UPDATE ON documents FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+DROP TRIGGER IF EXISTS catalog_items_touch ON catalog_items;
+CREATE TRIGGER catalog_items_touch BEFORE UPDATE ON catalog_items FOR EACH ROW EXECUTE FUNCTION touch_updated_at();

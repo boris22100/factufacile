@@ -436,3 +436,7 @@ dl { margin: 0; }
 .payment-history-row > span { display: flex; flex-direction: column; gap: 3px; }
 .payment-history-row small { color: var(--muted); font-size: 9px; }
 .form-error { padding: 9px 11px; margin: 12px 0 0; color: var(--red); font-size: 10px; background: var(--red-soft); border-radius: 6px; }
+.catalog-picker { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(260px, 1.4fr) auto; gap: 12px; align-items: center; padding: 12px; margin-bottom: 14px; background: var(--surface-soft); border: 1px solid var(--border); border-radius: 7px; }
+.catalog-picker > div { display: flex; flex-direction: column; gap: 4px; }
+.catalog-picker strong { font-size: 11px; }
+.catalog-picker small { color: var(--muted); font-size: 9px; }
