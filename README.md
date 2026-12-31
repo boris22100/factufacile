@@ -4,6 +4,10 @@ Prototype de facturation et de CRM pour indépendants, PME et professionnels du 
 
 Les documents sont téléchargeables en PDF A4. Les paiements partiels sont historisés, le solde et les retards sont calculés automatiquement, et une relance peut être préparée dans la messagerie pour les factures en retard. Le catalogue centralise les produits et prestations réutilisables avec leur prix HT et leur TVA.
 
+## Comptes et sauvegardes
+
+En production, l’authentification est obligatoire par défaut. Le premier lancement propose la création du compte propriétaire, puis la connexion par e-mail et mot de passe. Les rôles owner, member et readonly, les sessions HTTP-only, la protection CSRF et les exports/restaurations PostgreSQL sont documentés dans le [guide Comptes et sauvegardes](docs/auth-backup.md).
+
 ## Docker Compose
 
 Prérequis : Docker Compose, une image FactuFacile préconstruite et PostgreSQL externe.
@@ -38,7 +42,7 @@ Au premier lancement, l’assistant demande le responsable, la profession si app
 
 Trivy analyse les dépendances avant les builds et l’image Docker avant tout push GHCR, sans token à configurer. Les vulnérabilités `HIGH` et `CRITICAL`, même sans correctif, bloquent la CI et la publication. Consulter la [politique de sécurité CI/CD](docs/security.md).
 
-Le suivi des consentements RGPD est intégré, mais ce prototype ne certifie pas la conformité fiscale, comptable ou RGPD. Faire valider les exports par un expert-comptable. Avant production : authentification, sauvegardes, archivage probant et Factur-X avec une PDP immatriculée restent à mettre en place. Pour le paramédical, aucune donnée de santé ne doit être saisie ; les prérequis HDS et professionnels sont détaillés dans le [guide de confidentialité](docs/paramedical.md).
+Le suivi des consentements RGPD est intégré, mais ce prototype ne certifie pas la conformité fiscale, comptable ou RGPD. Faire valider les exports par un expert-comptable. Avant une utilisation réelle, faire valider l’archivage probant, Factur-X avec une PDP, le MFA et la politique de sauvegardes automatiques. Pour le paramédical, aucune donnée de santé ne doit être saisie ; les prérequis HDS et professionnels sont détaillés dans le [guide de confidentialité](docs/paramedical.md).
 
 ## Vérifications
 

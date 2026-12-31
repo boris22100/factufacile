@@ -81,6 +81,8 @@ curl --fail http://127.0.0.1:3001/api/health
 
 La réponse attendue est `{"status":"ok","database":"postgresql"}`.
 
+Au premier lancement, ouvrir l’application et créer le compte propriétaire. `AUTH_REQUIRED=true` est la valeur par défaut en production. Ne désactiver l’authentification que pour une démonstration locale isolée. Consulter le [guide Comptes et sauvegardes](auth-backup.md) pour les rôles, les cookies et la procédure de restauration.
+
 ## 6. Dépannage
 
 ### `Resource not accessible by integration` ou HTTP 403

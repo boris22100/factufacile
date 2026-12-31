@@ -163,6 +163,28 @@ CREATE TABLE IF NOT EXISTS catalog_items (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS users (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  name text NOT NULL,
+  email text NOT NULL,
+  password_hash text NOT NULL,
+  role text NOT NULL CHECK (role IN ('owner', 'member', 'readonly')),
+  active boolean NOT NULL DEFAULT true,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  UNIQUE (company_id, email)
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  csrf_token text NOT NULL,
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_seen timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS exports (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -192,6 +214,8 @@ CREATE INDEX IF NOT EXISTS documents_party_idx ON documents(party_id);
 CREATE INDEX IF NOT EXISTS document_lines_document_idx ON document_lines(document_id, position);
 CREATE INDEX IF NOT EXISTS document_payments_document_idx ON document_payments(document_id, payment_date);
 CREATE INDEX IF NOT EXISTS catalog_items_company_idx ON catalog_items(company_id, active, name);
+CREATE INDEX IF NOT EXISTS users_company_email_idx ON users(company_id, email);
+CREATE INDEX IF NOT EXISTS sessions_user_expiry_idx ON sessions(user_id, expires_at);
 CREATE INDEX IF NOT EXISTS audit_logs_entity_idx ON audit_logs(company_id, entity_type, entity_id, created_at DESC);
 
 CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS trigger AS $$
@@ -211,3 +235,5 @@ DROP TRIGGER IF EXISTS documents_touch ON documents;
 CREATE TRIGGER documents_touch BEFORE UPDATE ON documents FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 DROP TRIGGER IF EXISTS catalog_items_touch ON catalog_items;
 CREATE TRIGGER catalog_items_touch BEFORE UPDATE ON catalog_items FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+DROP TRIGGER IF EXISTS users_touch ON users;
+CREATE TRIGGER users_touch BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION touch_updated_at();

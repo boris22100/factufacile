@@ -50,7 +50,7 @@ jobs:
         run: docker build --tag factufacile:ci .
       - name: Smoke test Docker image
         run: |
-          docker run --detach --name factufacile-ci --env ALLOW_DEMO_MODE=true --publish 127.0.0.1:3001:3001 factufacile:ci
+          docker run --detach --name factufacile-ci --env ALLOW_DEMO_MODE=true --env AUTH_REQUIRED=false --publish 127.0.0.1:3001:3001 factufacile:ci
           cleanup() {
             docker logs factufacile-ci || true
             docker rm --force factufacile-ci || true

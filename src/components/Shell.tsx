@@ -1,10 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import {
-  Bell, CalendarDays, Check, ChevronDown, CircleHelp, Download, FileText, HeartPulse, LayoutDashboard,
+  Bell, CalendarDays, Check, ChevronDown, CircleHelp, Download, FileText, HeartPulse, LayoutDashboard, LogOut,
   Menu, Moon, Package, PanelLeft, PanelTop, Plus, Search, Settings, ShieldCheck, Sun, Truck,
   Users, Wrench, X, type LucideIcon,
 } from 'lucide-react';
-import type { AppData, PageId, TabItem, TabOrientation, Theme } from '../types';
+import type { AppData, PageId, PublicUser, TabItem, TabOrientation, Theme } from '../types';
 import { formatDate, getInitials } from '../lib/utils';
 import { getPageLabels, isParamedical, partyKindLabel, partyPage } from '../lib/workspace';
 import { Avatar, Badge, Button } from './UI';
@@ -37,6 +37,8 @@ interface ShellProps {
   theme: Theme;
   orientation: TabOrientation;
   connection: string;
+  authUser?: PublicUser | null;
+  onLogout?: () => void;
   onNavigate: (page: PageId) => void;
   onCloseTab: (page: PageId) => void;
   onToggleTheme: () => void;
@@ -45,7 +47,7 @@ interface ShellProps {
   onSearchSelect: (page: PageId, id: string) => void;
 }
 
-export default function Shell({ data, children, activePage, tabs, theme, orientation, connection, onNavigate, onCloseTab, onToggleTheme, onToggleOrientation, onQuickCreate, onSearchSelect }: ShellProps) {
+export default function Shell({ data, children, activePage, tabs, theme, orientation, connection, authUser, onLogout, onNavigate, onCloseTab, onToggleTheme, onToggleOrientation, onQuickCreate, onSearchSelect }: ShellProps) {
   const labels = getPageLabels(data.company);
   const navigation = navigationFor(data);
   const paramedical = isParamedical(data.company);
@@ -76,7 +78,7 @@ export default function Shell({ data, children, activePage, tabs, theme, orienta
       <div className="brand" onClick={() => navigate('dashboard')} role="button" tabIndex={0}><span className="brand-mark"><span /><span /><span /></span><span>factu<span>facile</span></span></div>
       <button className="workspace-switch"><span className="workspace-avatar">{getInitials(data.company.name)}</span><span><strong>{data.company.name}</strong><small>Espace de travail</small></span><ChevronDown size={15} /></button>
       <nav className="sidebar-nav">{navigation.map((group) => <div className="nav-group" key={group.label}><div className="nav-label">{group.label}</div>{group.items.map((item) => { const Icon = item.icon; return <button key={item.id} className={`nav-item ${activePage === item.id ? 'active' : ''}`} onClick={() => navigate(item.id)}><Icon size={18} strokeWidth={1.8} /><span>{item.label}</span>{item.id === 'invoices' && <span className="nav-count">{data.documents.filter((document) => document.kind === 'invoice' && document.status === 'En retard').length}</span>}</button>; })}</div>)}</nav>
-      <div className="sidebar-bottom"><button className="nav-item" onClick={() => navigate('settings')}><Settings size={18} /><span>Paramètres</span></button><button className="nav-item"><CircleHelp size={18} /><span>Centre d’aide</span><span className="external-dot">↗</span></button><div className="gdpr-card"><span className="gdpr-icon"><ShieldCheck size={18} /></span><div><strong>{paramedical ? 'Données administratives' : 'Confidentialité & RGPD'}</strong><p>{paramedical ? 'Aucune donnée de santé' : 'Consentements suivis'}</p></div><Check size={14} /></div><div className="sidebar-user"><Avatar name={data.company.ownerName} color="mint" /><span><strong>{data.company.ownerName}</strong><small>Responsable de l’espace</small></span><ChevronDown size={14} /></div></div>
+      <div className="sidebar-bottom"><button className="nav-item" onClick={() => navigate('settings')}><Settings size={18} /><span>Paramètres</span></button><button className="nav-item"><CircleHelp size={18} /><span>Centre d’aide</span><span className="external-dot">↗</span></button><div className="gdpr-card"><span className="gdpr-icon"><ShieldCheck size={18} /></span><div><strong>{paramedical ? 'Données administratives' : 'Confidentialité & RGPD'}</strong><p>{paramedical ? 'Aucune donnée de santé' : 'Consentements suivis'}</p></div><Check size={14} /></div><div className="sidebar-user"><Avatar name={authUser?.name ?? data.company.ownerName} color="mint" /><span><strong>{authUser?.name ?? data.company.ownerName}</strong><small>{authUser?.email ?? 'Responsable de l’espace'}</small></span>{onLogout ? <button className="icon-button small" onClick={onLogout} aria-label="Se déconnecter" title="Se déconnecter"><LogOut size={15} /></button> : <ChevronDown size={14} />}</div></div>
     </aside>
     <div className="app-main">
       <header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" onClick={() => setMobileOpen(true)} aria-label="Ouvrir le menu"><Menu size={20} /></button><div className="breadcrumb"><span>{data.company.name}</span><span className="breadcrumb-separator">/</span><strong>{labels[activePage]}</strong></div></div><div className="topbar-right"><div className="global-search"><Search size={17} /><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder={paramedical ? 'Rechercher un patient, une facture…' : 'Rechercher un client, une facture…'} aria-label="Recherche globale" /><kbd>⌘ K</kbd>{search && <div className="search-results">{results.length ? results.map((result) => { const Icon = result.icon; return <button key={`${result.page}-${result.id}`} onClick={() => { onSearchSelect(result.page, result.id); setSearch(''); }}><span className="search-result-icon"><Icon size={16} /></span><span><strong>{result.title}</strong><small>{result.subtitle}</small></span></button>; }) : <div className="no-results">Aucun résultat pour « {search} »</div>}</div>}</div><span className={`connection-pill ${connection === 'PostgreSQL' ? 'connected' : ''}`}><span />{connection === 'PostgreSQL' ? 'Base connectée' : 'Mode démo'}</span><button className="icon-button" onClick={onToggleOrientation} title={orientation === 'horizontal' ? 'Passer les onglets à la verticale' : 'Passer les onglets à l’horizontale'} aria-label="Changer l’orientation des onglets">{orientation === 'horizontal' ? <PanelLeft size={19} /> : <PanelTop size={19} />}</button><button className="icon-button" onClick={onToggleTheme} title="Changer de thème" aria-label="Changer de thème">{theme === 'light' ? <Moon size={19} /> : <Sun size={19} />}</button><div className="notification-wrap"><button className="icon-button notification-button" onClick={() => setNotificationsOpen(!notificationsOpen)} aria-label="Notifications"><Bell size={19} />{Boolean(lateInvoice || nextEvent) && <span className="notification-dot" />}</button>{notificationsOpen && <div className="notifications-panel"><div className="popover-header"><strong>Notifications</strong><button onClick={() => setNotificationsOpen(false)}><X size={15} /></button></div>

@@ -440,3 +440,6 @@ dl { margin: 0; }
 .catalog-picker > div { display: flex; flex-direction: column; gap: 4px; }
 .catalog-picker strong { font-size: 11px; }
 .catalog-picker small { color: var(--muted); font-size: 9px; }
+.users-panel, .backup-panel { display: flex; flex-direction: column; gap: 16px; }
+.table-subtitle { display: block; margin-top: 4px; color: var(--muted); font-size: 9px; }
+.button-disabled { opacity: .55; cursor: not-allowed; }
