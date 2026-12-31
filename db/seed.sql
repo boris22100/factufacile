@@ -25,3 +25,10 @@ VALUES
   ('line-1', 'doc-1', 0, 'Accompagnement refonte · décembre', 1, 1800, 20),
   ('line-2', 'doc-1', 1, 'Atelier de cadrage', 2, 350, 20)
 ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO catalog_items (id, company_id, name, description, kind, unit, unit_price, vat_rate, active, created_at)
+VALUES
+  ('catalog-1', 'default', 'Accompagnement mensuel', 'Suivi et accompagnement administratif mensuel.', 'Prestation', 'Forfait', 1200, 20, true, '2026-01-05T09:00:00Z'),
+  ('catalog-2', 'default', 'Atelier de cadrage', 'Atelier de cadrage et restitution des livrables.', 'Prestation', 'Atelier', 350, 20, true, '2026-01-05T09:00:00Z'),
+  ('catalog-3', 'default', 'Écran d’accueil', 'Fourniture et installation d’un écran d’accueil.', 'Produit', 'Unité', 450, 20, true, '2026-01-05T09:00:00Z')
+ON CONFLICT (id) DO NOTHING;

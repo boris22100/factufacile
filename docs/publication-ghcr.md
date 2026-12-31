@@ -71,7 +71,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/seed.sql
 ```
 
-Sur une base existante, rejouer uniquement `db/schema.sql` pour appliquer les évolutions sans réinitialiser les données. Cette mise à jour ajoute notamment la table `document_payments` utilisée par l’historique des règlements. Ne rejouer `db/seed.sql` que pour un environnement de démonstration.
+Sur une base existante, rejouer uniquement `db/schema.sql` pour appliquer les évolutions sans réinitialiser les données. Cette mise à jour ajoute notamment les tables `document_payments` et `catalog_items` utilisées par l’historique des règlements et le catalogue. Ne rejouer `db/seed.sql` que pour un environnement de démonstration.
 
 Vérifier ensuite l’état du service :
 

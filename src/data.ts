@@ -89,6 +89,11 @@ export const demoData: AppData = {
       lines: [{ id: 'line-9', description: 'Installation écran d’accueil', quantity: 1, unitPrice: 450, vatRate: 20 }], notes: 'Acompte de 30 % à la commande.',
     },
   ],
+  catalog: [
+    { id: 'catalog-1', name: 'Accompagnement mensuel', description: 'Suivi et accompagnement administratif mensuel.', kind: 'Prestation', unit: 'Forfait', unitPrice: 1200, vatRate: 20, active: true, createdAt: '2026-01-05T09:00:00.000Z' },
+    { id: 'catalog-2', name: 'Atelier de cadrage', description: 'Atelier de cadrage et restitution des livrables.', kind: 'Prestation', unit: 'Atelier', unitPrice: 350, vatRate: 20, active: true, createdAt: '2026-01-05T09:00:00.000Z' },
+    { id: 'catalog-3', name: 'Écran d’accueil', description: 'Fourniture et installation d’un écran d’accueil.', kind: 'Produit', unit: 'Unité', unitPrice: 450, vatRate: 20, active: true, createdAt: '2026-01-05T09:00:00.000Z' },
+  ],
   exports: [
     { id: 'export-1', name: 'FEC décembre 2026', format: 'FEC · CSV', date: '2026-12-29T18:20:00Z', status: 'Généré', size: '18 Ko' },
     { id: 'export-2', name: 'Ventes novembre 2026', format: 'CSV générique', date: '2026-11-30T17:45:00Z', status: 'Envoyé', size: '12 Ko' },

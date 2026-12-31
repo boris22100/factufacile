@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { demoData } from '../src/data';
 import { documentTotals, documentsToFec } from '../src/lib/utils';
 import { canUsePartyKind, companySetupError, normalizeCompany } from '../src/lib/workspace';
-import type { AppData, BusinessDocument, CalendarEvent, Company, DocumentLine, DocumentPayment, ExportRecord, Party } from '../src/types';
+import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentLine, DocumentPayment, ExportRecord, Party } from '../src/types';
 
 const app = express();
 const pool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, max: 10 }) : null;
@@ -65,6 +65,7 @@ const mapEvent = (row: Row): CalendarEvent => ({
   date: dateOnly(row.event_date), start: row.start_time, end: row.end_time, location: row.location,
   status: row.status, description: row.description, amount: Number(row.amount),
 });
+const mapCatalogItem = (row: Row): CatalogItem => ({ id: row.id, name: row.name, description: row.description, kind: row.kind, unit: row.unit, unitPrice: Number(row.unit_price), vatRate: Number(row.vat_rate), active: row.active, createdAt: dateTime(row.created_at) });
 const mapLine = (row: Row): DocumentLine => ({ id: row.id, description: row.description, quantity: Number(row.quantity), unitPrice: Number(row.unit_price), vatRate: Number(row.vat_rate) });
 const mapPayment = (row: Row): DocumentPayment => ({ id: row.id, amount: Number(row.amount), date: dateOnly(row.payment_date), method: row.method, reference: row.reference, createdAt: dateTime(row.created_at) });
 const mapDocument = (row: Row, lines: Row[], payments: Row[]): BusinessDocument => ({
@@ -84,6 +85,12 @@ const documentPaymentError = (document: BusinessDocument) => {
   const total = documentTotals(document).total;
   if (paid > total + 0.001) return 'Le total des paiements dépasse le total du document';
   if (document.status === 'Payée' && payments.length > 0 && paid < total - 0.001) return 'Le statut Payée est incompatible avec un historique de paiement partiel';
+  return '';
+};
+const catalogItemError = (item: CatalogItem) => {
+  if (!item.name?.trim() || !['Produit', 'Prestation'].includes(item.kind)) return 'Nom et type d’article requis';
+  if (!item.unit?.trim() || !Number.isFinite(item.unitPrice) || item.unitPrice < 0) return 'Unité et prix unitaire valide requis';
+  if (![0, 2.1, 5.5, 10, 20].includes(item.vatRate)) return 'Taux de TVA invalide';
   return '';
 };
 
@@ -108,12 +115,13 @@ async function readPostgresData(): Promise<AppData> {
   if (!pool) throw new Error('PostgreSQL non configuré');
   const companyResult = await pool.query('SELECT * FROM companies WHERE id = $1', [companyId]);
   if (!companyResult.rows[0]) return cloneDemo();
-  const [partiesResult, eventsResult, documentsResult, linesResult, paymentsResult, exportsResult] = await Promise.all([
+  const [partiesResult, eventsResult, documentsResult, linesResult, paymentsResult, catalogResult, exportsResult] = await Promise.all([
     pool.query('SELECT * FROM parties WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
     pool.query('SELECT * FROM events WHERE company_id = $1 ORDER BY event_date, start_time', [companyId]),
     pool.query('SELECT * FROM documents WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
     pool.query('SELECT * FROM document_lines WHERE document_id IN (SELECT id FROM documents WHERE company_id = $1) ORDER BY position', [companyId]),
     pool.query('SELECT * FROM document_payments WHERE document_id IN (SELECT id FROM documents WHERE company_id = $1) ORDER BY payment_date, created_at', [companyId]),
+    pool.query('SELECT * FROM catalog_items WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
     pool.query('SELECT * FROM exports WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
   ]);
   return {
@@ -121,6 +129,7 @@ async function readPostgresData(): Promise<AppData> {
     parties: partiesResult.rows.map(mapParty),
     events: eventsResult.rows.map(mapEvent),
     documents: documentsResult.rows.map((row) => mapDocument(row, linesResult.rows, paymentsResult.rows)),
+    catalog: catalogResult.rows.map(mapCatalogItem),
     exports: exportsResult.rows.map(mapExport),
   };
 }
@@ -152,6 +161,15 @@ async function upsertEvent(event: CalendarEvent) {
     VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})
     ON CONFLICT (id) DO UPDATE SET party_id = EXCLUDED.party_id, party_name = EXCLUDED.party_name, title = EXCLUDED.title, type = EXCLUDED.type, event_date = EXCLUDED.event_date, start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time, location = EXCLUDED.location, status = EXCLUDED.status, description = EXCLUDED.description, amount = EXCLUDED.amount`, values);
   await audit(pool, 'upsert', 'event', event.id);
+}
+
+async function upsertCatalogItem(item: CatalogItem) {
+  if (!pool) return;
+  const values = [item.id, companyId, item.name, item.description, item.kind, item.unit, item.unitPrice, item.vatRate, item.active, item.createdAt || new Date().toISOString()];
+  await pool.query(`INSERT INTO catalog_items (id, company_id, name, description, kind, unit, unit_price, vat_rate, active, created_at)
+    VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})
+    ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, description = EXCLUDED.description, kind = EXCLUDED.kind, unit = EXCLUDED.unit, unit_price = EXCLUDED.unit_price, vat_rate = EXCLUDED.vat_rate, active = EXCLUDED.active`, values);
+  await audit(pool, 'upsert', 'catalog_item', item.id);
 }
 
 async function upsertDocument(document: BusinessDocument) {
@@ -244,6 +262,28 @@ app.put('/api/events/:id', route(async (req, res) => {
   res.json(event);
 }));
 
+app.post('/api/catalog', route(async (req, res) => {
+  const item = req.body as CatalogItem;
+  const validationError = catalogItemError(item);
+  if (validationError) { res.status(400).json({ error: validationError }); return; }
+  if (await useDatabase()) await upsertCatalogItem(item);
+  else memoryData = { ...memoryData, catalog: [item, ...(memoryData.catalog ?? []).filter((current) => current.id !== item.id)] };
+  res.status(201).json(item);
+}));
+app.put('/api/catalog/:id', route(async (req, res) => {
+  const item = { ...(req.body as CatalogItem), id: String(req.params.id) };
+  const validationError = catalogItemError(item);
+  if (validationError) { res.status(400).json({ error: validationError }); return; }
+  if (await useDatabase()) await upsertCatalogItem(item);
+  else memoryData = { ...memoryData, catalog: (memoryData.catalog ?? []).map((current) => current.id === item.id ? item : current) };
+  res.json(item);
+}));
+app.delete('/api/catalog/:id', route(async (req, res) => {
+  if (await useDatabase() && pool) await pool.query('DELETE FROM catalog_items WHERE id = $1 AND company_id = $2', [String(req.params.id), companyId]);
+  else memoryData = { ...memoryData, catalog: (memoryData.catalog ?? []).filter((item) => item.id !== String(req.params.id)) };
+  res.status(204).end();
+}));
+
 app.post('/api/documents', route(async (req, res) => {
   const document = req.body as BusinessDocument;
   if (!document.number || !document.partyName || !document.lines?.length) { res.status(400).json({ error: 'Numéro, destinataire et lignes requis' }); return; }
@@ -292,7 +332,7 @@ app.post('/api/setup', route(async (req, res) => {
         return;
       }
       if (!keepDemoData) {
-        for (const table of ['documents', 'events', 'parties', 'exports', 'audit_logs']) {
+        for (const table of ['documents', 'events', 'catalog_items', 'parties', 'exports', 'audit_logs']) {
           await client.query(`DELETE FROM ${table} WHERE company_id = $1`, [companyId]);
         }
       }
@@ -306,7 +346,7 @@ app.post('/api/setup', route(async (req, res) => {
     }
   } else {
     if (memoryData.company.setupCompleted !== false) { res.status(409).json({ error: 'Le paramétrage initial est déjà terminé' }); return; }
-    if (!keepDemoData) memoryData = { ...memoryData, parties: [], events: [], documents: [], exports: [] };
+    if (!keepDemoData) memoryData = { ...memoryData, parties: [], events: [], documents: [], catalog: [], exports: [] };
     memoryData = { ...memoryData, company };
   }
   res.json(await getData());

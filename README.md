@@ -2,7 +2,7 @@
 
 Prototype de facturation et de CRM pour indépendants, PME et professionnels du paramédical, inspiré d’ERPNext. Un assistant initial paramètre l’activité et la facturation, avec des fiches clients, patients et fournisseurs distinctes.
 
-Les documents sont téléchargeables en PDF A4. Les paiements partiels sont historisés, le solde et les retards sont calculés automatiquement, et une relance peut être préparée dans la messagerie pour les factures en retard.
+Les documents sont téléchargeables en PDF A4. Les paiements partiels sont historisés, le solde et les retards sont calculés automatiquement, et une relance peut être préparée dans la messagerie pour les factures en retard. Le catalogue centralise les produits et prestations réutilisables avec leur prix HT et leur TVA.
 
 ## Docker Compose
 

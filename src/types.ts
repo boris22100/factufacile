@@ -1,4 +1,4 @@
-export type PageId = 'dashboard' | 'clients' | 'patients' | 'suppliers' | 'agenda' | 'interventions' | 'invoices' | 'exports' | 'compliance' | 'settings';
+export type PageId = 'dashboard' | 'clients' | 'patients' | 'suppliers' | 'agenda' | 'interventions' | 'catalog' | 'invoices' | 'exports' | 'compliance' | 'settings';
 export type PartyKind = 'client' | 'patient' | 'supplier';
 export type WorkspaceProfile = 'business' | 'paramedical';
 export type FiscalRegime = 'BIC' | 'BNC';
@@ -121,11 +121,26 @@ export interface ExportRecord {
   size: string;
 }
 
+export type CatalogItemKind = 'Produit' | 'Prestation';
+
+export interface CatalogItem {
+  id: string;
+  name: string;
+  description: string;
+  kind: CatalogItemKind;
+  unit: string;
+  unitPrice: number;
+  vatRate: number;
+  active: boolean;
+  createdAt: string;
+}
+
 export interface AppData {
   company: Company;
   parties: Party[];
   events: CalendarEvent[];
   documents: BusinessDocument[];
+  catalog?: CatalogItem[];
   exports: ExportRecord[];
 }
 
