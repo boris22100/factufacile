@@ -16,7 +16,7 @@ Les mots de passe sont hashés avec `scrypt` et un sel aléatoire. Les sessions 
 
 ## Export PostgreSQL
 
-Dans **Paramètres → Sauvegardes**, le propriétaire peut télécharger un JSON contenant les tables métier : entreprise, contacts, consentements, demandes RGPD, événements, documents, lignes, paiements, catalogue, exports et journaux d’audit.
+Dans **Paramètres → Sauvegardes**, le propriétaire peut télécharger un JSON contenant les tables métier : entreprise et paramètres comptables, contacts, consentements, demandes RGPD, événements, documents, lignes, paiements, catalogue, exports et journaux d’audit.
 
 L’export utilise une transaction `REPEATABLE READ READ ONLY`. Les utilisateurs, hash de mots de passe et sessions ne sont jamais inclus. Conserver le fichier chiffré dans un emplacement séparé de la base.
 
@@ -31,7 +31,7 @@ Avant toute restauration :
 3. Vérifier les comptes, documents, paiements et références.
 4. Seulement ensuite, restaurer sur la base cible avec un compte propriétaire.
 
-Le fichier doit provenir de FactuFacile et contenir exactement l’entreprise courante. Les colonnes inconnues, entreprises différentes et références clients/factures absentes sont refusées avant toute suppression. La taille du fichier est limitée à 25 Mo.
+Le fichier doit provenir de FactuFacile et contenir exactement l’entreprise courante. Les colonnes inconnues, entreprises différentes et références clients/factures absentes sont refusées avant toute suppression. La taille du fichier est limitée à 25 Mo. Les anciennes sauvegardes sans les six colonnes de comptes et journaux sont acceptées avec les valeurs par défaut documentées dans le [guide des exports comptables](exports-comptables.md).
 
 ## Migration
 
@@ -41,4 +41,4 @@ Appliquer le schéma idempotent avant d’utiliser ces fonctions :
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
 ```
 
-Cette commande ajoute notamment `users`, `sessions` et les tables métier nécessaires aux sauvegardes. Les exports manuels ne remplacent pas une politique de sauvegardes automatiques, de rétention et de tests périodiques de restauration.
+Cette commande ajoute notamment `users`, `sessions`, les tables métier nécessaires aux sauvegardes et les colonnes `customer_account`, `sales_account`, `vat_account`, `bank_account`, `sales_journal` et `bank_journal`. Les exports manuels ne remplacent pas une politique de sauvegardes automatiques, de rétention et de tests périodiques de restauration.

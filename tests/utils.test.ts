@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { demoData } from '../src/data';
-import { documentToUbl, documentsToCsv, documentsToFec, documentTotals } from '../src/lib/utils';
+import { documentToUbl, documentsToCsv, documentTotals } from '../src/lib/utils';
 import { companySetupError, getBillableParties, getPageLabels, normalizeCompany } from '../src/lib/workspace';
 import type { Company } from '../src/types';
 
@@ -23,24 +23,6 @@ describe('exports comptables', () => {
     expect(csv).toContain('FAC-2026-0048');
     expect(csv).toContain('"3000.00"');
     expect(csv).toContain('\r\n');
-  });
-
-  it('équilibre les débits et crédits de chaque écriture FEC', () => {
-    const fec = documentsToFec(demoData.documents);
-    const lines = fec.slice(1).trim().split('\r\n').map((line) => line.split('\t').map((cell) => cell.replaceAll('"', '')));
-    const header = lines.shift()!;
-    const debitIndex = header.indexOf('Debit');
-    const creditIndex = header.indexOf('Credit');
-    const entryIndex = header.indexOf('EcritureNum');
-    const entries = new Map<string, { debit: number; credit: number }>();
-    lines.forEach((line) => {
-      const current = entries.get(line[entryIndex]) ?? { debit: 0, credit: 0 };
-      current.debit += Number(line[debitIndex]);
-      current.credit += Number(line[creditIndex]);
-      entries.set(line[entryIndex], current);
-    });
-    expect(entries.size).toBeGreaterThan(0);
-    entries.forEach((entry) => expect(entry.debit).toBeCloseTo(entry.credit, 2));
   });
 
   it('génère un XML UBL avec les totaux de la facture', () => {

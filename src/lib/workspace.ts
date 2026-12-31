@@ -1,4 +1,5 @@
 import type { AppData, Company, PageId, PartyKind } from '../types';
+import { accountingSettingsError } from './accounting';
 
 export const pageLabels: Record<PageId, string> = {
   dashboard: 'Vue d’ensemble',
@@ -22,6 +23,12 @@ const companyDefaults = {
   professionalId: '',
   practiceType: '',
   retentionYears: 3,
+  customerAccount: '411000',
+  salesAccount: '707000',
+  vatAccount: '445710',
+  bankAccount: '512000',
+  salesJournal: 'VT',
+  bankJournal: 'BQ',
 } satisfies Partial<Company>;
 
 export const normalizeCompany = (company: Company): Company => ({ ...companyDefaults, ...company });
@@ -60,5 +67,5 @@ export const companySetupError = (company: Company) => {
   if (isParamedical(company) && !company.profession?.trim()) return 'Renseignez votre profession ou spécialité.';
   if (!company.invoicePrefix?.trim()) return 'Renseignez le préfixe des factures.';
   if (!Number.isInteger(company.retentionYears) || company.retentionYears < 1 || company.retentionYears > 50) return 'La durée de conservation doit être comprise entre 1 et 50 ans.';
-  return '';
+  return accountingSettingsError(company);
 };
