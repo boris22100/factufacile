@@ -4,18 +4,49 @@ import { Pool, type PoolClient } from 'pg';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { demoData } from '../src/data';
+import { AuthService } from './auth';
+import { backupValidationError, createBackup, restoreBackup, type BackupPayload } from './backup';
 import { documentTotals, documentsToFec } from '../src/lib/utils';
 import { canUsePartyKind, companySetupError, normalizeCompany } from '../src/lib/workspace';
 import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentLine, DocumentPayment, ExportRecord, Party } from '../src/types';
 
 const app = express();
+if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
 const pool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, max: 10 }) : null;
 const demoModeAllowed = process.env.ALLOW_DEMO_MODE !== 'false';
+const authRequired = process.env.AUTH_REQUIRED ? process.env.AUTH_REQUIRED === 'true' : process.env.NODE_ENV === 'production';
+const auth = new AuthService(pool, authRequired);
 const companyId = 'default';
 let memoryData: AppData = JSON.parse(JSON.stringify(demoData)) as AppData;
 type Row = Record<string, any>;
 
+app.use('/api', auth.optional);
+app.use('/api', auth.requireAuth);
+
+app.get('/api/backup', auth.requireOwner, async (_req, res, next) => {
+  try {
+    if (!pool || !await useDatabase()) { res.status(503).json({ error: 'Sauvegarde PostgreSQL indisponible.' }); return; }
+    const backup = await createBackup(pool);
+    res.setHeader('Content-Disposition', `attachment; filename="factufacile-backup-${new Date().toISOString().slice(0, 10)}.json"`);
+    res.type('application/json').send(JSON.stringify(backup));
+  } catch (error) {
+    next(error);
+  }
+});
+app.post('/api/backup/restore', auth.requireOwner, express.json({ limit: '25mb' }), async (req, res, next) => {
+  try {
+    if (!pool || !await useDatabase()) { res.status(503).json({ error: 'Restauration PostgreSQL indisponible.' }); return; }
+    const payload = req.body as BackupPayload;
+    const validationError = backupValidationError(payload);
+    if (validationError) { res.status(400).json({ error: validationError }); return; }
+    res.json({ restored: await restoreBackup(pool, payload) });
+  } catch (error) {
+    next(error);
+  }
+});
+
 app.use(express.json({ limit: '1mb' }));
+app.use('/api', auth.router());
 
 const cloneDemo = () => JSON.parse(JSON.stringify(demoData)) as AppData;
 const dateOnly = (value: unknown) => {
@@ -387,7 +418,9 @@ if (process.env.NODE_ENV === 'production') {
   });
 }
 
-app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
+app.use((error: Error & { type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+  if (error.type === 'entity.parse.failed') { res.status(400).json({ error: 'JSON invalide.' }); return; }
+  if (error.type === 'entity.too.large') { res.status(413).json({ error: 'Corps de requête trop volumineux.' }); return; }
   res.status(500).json({ error: 'Erreur interne du serveur' });
 });
 

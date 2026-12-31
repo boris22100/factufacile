@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { CalendarDays, CheckCircle2, FileText, Plus, UserRound, Users, Wrench, X } from 'lucide-react';
 import Shell from './components/Shell';
 import SetupWizard from './components/SetupWizard';
+import Auth from './components/Auth';
 import { Button, Modal } from './components/UI';
 import { DocumentFormModal, EventFormModal, PartyFormModal } from './components/Forms';
 import CatalogFormModal from './components/CatalogFormModal';
@@ -15,16 +16,19 @@ import Compliance from './pages/Compliance';
 import Settings from './pages/Settings';
 import { demoData } from './data';
 import { createId } from './lib/utils';
+import { apiFetch, setCsrfToken } from './lib/api';
 import { getPageLabels, isParamedical, normalizeAppData, normalizeCompany, partyPage } from './lib/workspace';
-import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentKind, EventKind, ExportRecord, PageId, Party, PartyKind, TabItem, TabOrientation, Theme } from './types';
+import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentKind, EventKind, ExportRecord, PageId, Party, PartyKind, PublicUser, TabItem, TabOrientation, Theme } from './types';
 import './styles.css';
 import './styles-pages.css';
 import './styles-responsive.css';
 import './styles-setup.css';
 
 type ModalState = { type: 'quick' } | { type: 'party'; kind: PartyKind } | { type: 'event'; eventType?: EventKind; eventDate?: string; event?: CalendarEvent } | { type: 'document'; kind: DocumentKind; event?: CalendarEvent } | { type: 'catalog'; item?: CatalogItem };
+type AuthState = { loading: boolean; required: boolean; setupRequired: boolean; user: PublicUser | null; error?: string };
 
 const storageKey = 'factufacile-demo-data';
+const readOnlyMessage = 'Votre compte est en lecture seule.';
 const themeKey = 'factufacile-theme';
 const orientationKey = 'factufacile-tab-orientation';
 
@@ -60,14 +64,14 @@ const nextDocumentNumber = (data: AppData, kind: DocumentKind) => {
 
 async function apiSend(path: string, method: string, body?: unknown) {
   try {
-    await fetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
+    await apiFetch(path, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined });
   } catch {
     return;
   }
 }
 
 export default function App() {
-  const [data, setData] = useState<AppData>(loadData);
+  const [data, setDataState] = useState<AppData>(loadData);
   const [hasStoredData] = useState(() => typeof window !== 'undefined' && Boolean(window.localStorage.getItem(storageKey)));
   const [activePage, setActivePage] = useState<PageId>('dashboard');
   const [tabs, setTabs] = useState<TabItem[]>([{ id: 'dashboard', label: getPageLabels(data.company).dashboard, icon: 'dashboard' }]);
@@ -80,29 +84,72 @@ export default function App() {
   const [selectedDocumentId, setSelectedDocumentId] = useState('');
   const [toast, setToast] = useState('');
   const [setupError, setSetupError] = useState('');
+  const [auth, setAuth] = useState<AuthState>(() => typeof window === 'undefined' ? { loading: false, required: false, setupRequired: false, user: null } : { loading: true, required: false, setupRequired: false, user: null });
 
   const notify = useCallback((message: string) => {
+    if (auth.user?.role === 'readonly' && message !== readOnlyMessage) return;
     setToast(message);
     window.setTimeout(() => setToast(''), 3600);
+  }, [auth.user]);
+
+  const setData: typeof setDataState = (update) => {
+    if (auth.user?.role === 'readonly') {
+      notify(readOnlyMessage);
+      return;
+    }
+    setDataState(update);
+  };
+
+  const finishAuth = useCallback((user: PublicUser, csrfToken: string) => {
+    setCsrfToken(csrfToken);
+    setAuth({ loading: false, required: true, setupRequired: false, user });
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    const checkAuth = async () => {
+      try {
+        const response = await apiFetch('/api/auth/status');
+        if (!response.ok) throw new Error('Statut indisponible');
+        const status = await response.json() as { required: boolean; setupRequired: boolean; user: PublicUser | null; csrfToken?: string };
+        if (cancelled) return;
+        setCsrfToken(status.csrfToken ?? '');
+        setAuth({ loading: false, required: status.required, setupRequired: status.setupRequired, user: status.user });
+      } catch {
+        if (!cancelled) setAuth({ loading: false, required: true, setupRequired: false, user: null, error: 'Le service d’authentification est injoignable. Rechargez la page pour réessayer.' });
+      }
+    };
+    void checkAuth();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    const unauthorized = () => {
+      setCsrfToken('');
+      setAuth((current) => ({ ...current, loading: false, required: true, setupRequired: false, user: null }));
+    };
+    window.addEventListener('factufacile:unauthorized', unauthorized);
+    return () => window.removeEventListener('factufacile:unauthorized', unauthorized);
   }, []);
 
   useEffect(() => { window.localStorage.setItem(storageKey, JSON.stringify(data)); }, [data]);
   useEffect(() => { window.localStorage.setItem(themeKey, theme); }, [theme]);
   useEffect(() => { window.localStorage.setItem(orientationKey, orientation); }, [orientation]);
   useEffect(() => {
+    if (auth.loading || (auth.required && !auth.user)) return;
     let cancelled = false;
     const loadRemote = async () => {
       try {
-        const healthResponse = await fetch('/api/health');
+        const healthResponse = await apiFetch('/api/health');
         const health = await healthResponse.json() as { database?: string };
         const isPostgres = health.database === 'postgresql';
         if (cancelled) return;
         setConnection(isPostgres ? 'PostgreSQL' : 'Démo');
         if (isPostgres || !hasStoredData) {
-          const response = await fetch('/api/bootstrap');
+          const response = await apiFetch('/api/bootstrap');
           if (!response.ok) throw new Error('API indisponible');
           const remote = await response.json() as AppData;
-          if (!cancelled && remote?.parties && remote?.documents) setData(normalizeAppData(remote));
+          if (!cancelled && remote?.parties && remote?.documents) setDataState(normalizeAppData(remote));
         }
       } catch {
         if (!cancelled) setConnection('Démo');
@@ -110,7 +157,7 @@ export default function App() {
     };
     void loadRemote();
     return () => { cancelled = true; };
-  }, [hasStoredData]);
+  }, [hasStoredData, auth.loading, auth.required, auth.user]);
 
   const navigate = useCallback((page: PageId) => {
     setActivePage(page);
@@ -209,7 +256,7 @@ export default function App() {
     setSetupError('');
     const nextCompany = normalizeCompany({ ...company, setupCompleted: true });
     try {
-      const response = await fetch('/api/setup', {
+      const response = await apiFetch('/api/setup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ company: nextCompany, keepDemoData }),
@@ -236,6 +283,20 @@ export default function App() {
     notify(keepDemoData ? 'Mode démo activé' : 'Votre espace est configuré');
   };
 
+  const logout = async () => {
+    try {
+      await apiFetch('/api/auth/logout', { method: 'POST' });
+    } finally {
+      setCsrfToken('');
+      window.localStorage.removeItem(storageKey);
+      window.location.reload();
+    }
+  };
+
+  if (auth.loading) return <main className="auth-loading">Chargement de votre espace sécurisé…</main>;
+  if (auth.error) return <main className="auth-loading" role="alert">{auth.error}</main>;
+  if (auth.required && auth.setupRequired) return <Auth mode="setup" onAuthenticated={finishAuth} />;
+  if (auth.required && !auth.user) return <Auth mode="login" onAuthenticated={finishAuth} />;
   if (data.company.setupCompleted === false) return <SetupWizard company={data.company} theme={theme} error={setupError} onToggleTheme={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} onComplete={(company, keepDemoData) => void completeSetup(company, keepDemoData)} onExploreDemo={() => void completeSetup({ ...data.company, profile: 'business', regime: 'BIC', setupCompleted: true }, true)} />;
 
   let pageContent;
@@ -249,10 +310,10 @@ export default function App() {
   else if (activePage === 'invoices') pageContent = <Invoices data={data} selectedId={selectedDocumentId} onNew={(kind) => setModal({ type: 'document', kind })} onUpdate={updateDocument} onDelete={deleteDocument} onConvert={convertDocument} onClearSelection={() => setSelectedDocumentId('')} notify={notify} />;
   else if (activePage === 'exports') pageContent = <Exports data={data} onAddExport={addExport} notify={notify} onNavigateCompliance={() => navigate('compliance')} />;
   else if (activePage === 'compliance') pageContent = <Compliance data={data} onUpdateCompany={updateCompany} notify={notify} />;
-  else pageContent = <Settings data={data} theme={theme} orientation={orientation} connection={connection} onTheme={setTheme} onOrientation={setOrientation} onSaveCompany={updateCompany} notify={notify} />;
+  else pageContent = <Settings data={data} theme={theme} orientation={orientation} connection={connection} authUser={auth.user} onTheme={setTheme} onOrientation={setOrientation} onSaveCompany={updateCompany} notify={notify} />;
 
   return <>
-    <Shell data={data} activePage={activePage} tabs={tabs} theme={theme} orientation={orientation} connection={connection} onNavigate={navigate} onCloseTab={closeTab} onToggleTheme={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} onToggleOrientation={() => setOrientation((current) => current === 'horizontal' ? 'vertical' : 'horizontal')} onQuickCreate={() => setModal({ type: 'quick' })} onSearchSelect={searchSelect}>{pageContent}</Shell>
+    <Shell data={data} activePage={activePage} tabs={tabs} theme={theme} orientation={orientation} connection={connection} authUser={auth.user} onLogout={auth.user ? logout : undefined} onNavigate={navigate} onCloseTab={closeTab} onToggleTheme={() => setTheme((current) => current === 'light' ? 'dark' : 'light')} onToggleOrientation={() => setOrientation((current) => current === 'horizontal' ? 'vertical' : 'horizontal')} onQuickCreate={() => setModal({ type: 'quick' })} onSearchSelect={searchSelect}>{pageContent}</Shell>
     {modal?.type === 'quick' && <Modal title="Que souhaitez-vous créer ?" description="Une action rapide, sans quitter votre espace de travail." onClose={() => setModal(null)}><div className="quick-create-grid"><button onClick={() => setModal({ type: 'party', kind: isParamedical(data.company) ? 'patient' : 'client' })}><span className="quick-icon violet"><UserRound size={22} /></span><strong>{isParamedical(data.company) ? 'Un patient' : 'Un client'}</strong><small>{isParamedical(data.company) ? 'Ajouter une fiche administrative' : 'Ajouter une fiche et son consentement'}</small><Plus size={16} /></button><button onClick={() => setModal({ type: 'event', eventType: 'Rendez-vous' })}><span className="quick-icon blue"><CalendarDays size={22} /></span><strong>Un rendez-vous</strong><small>Planifier un échange ou une échéance</small><Plus size={16} /></button><button onClick={() => setModal({ type: 'event', eventType: 'Intervention' })}><span className="quick-icon green"><Wrench size={22} /></span><strong>Une intervention</strong><small>Organiser une intervention facturable</small><Plus size={16} /></button><button onClick={() => setModal({ type: 'document', kind: 'invoice' })}><span className="quick-icon orange"><FileText size={22} /></span><strong>Une facture</strong><small>Créer un document avec TVA et échéance</small><Plus size={16} /></button></div><div className="quick-create-footer"><Users size={15} /><span>{isParamedical(data.company) ? 'Pour un client / payeur ou un fournisseur, utilisez les boutons dédiés dans chaque annuaire.' : 'Besoin d’un fournisseur ou d’un devis ? Utilisez les boutons dédiés dans chaque espace.'}</span></div></Modal>}
     {modal?.type === 'party' && <PartyFormModal company={data.company} kind={modal.kind} onClose={() => setModal(null)} onSave={saveParty} />}
     {modal?.type === 'event' && <EventFormModal data={data} initialType={modal.eventType} initialDate={modal.eventDate} initialEvent={modal.event} onClose={() => setModal(null)} onSave={saveEvent} />}

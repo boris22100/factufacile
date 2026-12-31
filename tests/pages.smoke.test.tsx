@@ -13,6 +13,9 @@ import { DocumentFormModal, EventFormModal, PartyFormModal } from '../src/compon
 import PaymentModal from '../src/components/PaymentModal';
 import Catalog from '../src/pages/Catalog';
 import CatalogFormModal from '../src/components/CatalogFormModal';
+import Auth from '../src/components/Auth';
+import UsersPanel from '../src/components/UsersPanel';
+import BackupPanel from '../src/components/BackupPanel';
 
 const notify = () => undefined;
 const noop = () => undefined;
@@ -70,6 +73,18 @@ describe('rendu des écrans métier', () => {
     expect(form).toContain('Prix unitaire HT');
     expect(document).toContain('Ajouter depuis le catalogue');
     expect(document).toContain('Accompagnement mensuel');
+  });
+
+  it('rend les écrans d’authentification, utilisateurs et sauvegardes', () => {
+    const login = renderToString(<Auth mode="login" onAuthenticated={noop} />);
+    const setup = renderToString(<Auth mode="setup" onAuthenticated={noop} />);
+    const users = renderToString(<UsersPanel notify={notify} />);
+    const backup = renderToString(<BackupPanel connection="PostgreSQL" notify={notify} />);
+    expect(login).toContain('Connexion à FactuFacile');
+    expect(setup).toContain('Créez le compte propriétaire');
+    expect(users).toContain('Inviter un utilisateur');
+    expect(backup).toContain('Exporter PostgreSQL');
+    expect(backup).toContain('Restaurer une sauvegarde');
   });
 
   it('ne montre pas les indicateurs de démo dans un espace vierge', () => {

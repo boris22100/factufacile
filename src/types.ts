@@ -135,6 +135,17 @@ export interface CatalogItem {
   createdAt: string;
 }
 
+export type UserRole = 'owner' | 'member' | 'readonly';
+
+export interface PublicUser {
+  id: string;
+  name: string;
+  email: string;
+  role: UserRole;
+  active: boolean;
+  createdAt?: string;
+}
+
 export interface AppData {
   company: Company;
   parties: Party[];
