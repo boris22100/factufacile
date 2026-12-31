@@ -139,6 +139,16 @@ CREATE TABLE IF NOT EXISTS document_lines (
   vat_rate numeric(5,2) NOT NULL CHECK (vat_rate IN (0, 2.1, 5.5, 10, 20))
 );
 
+CREATE TABLE IF NOT EXISTS document_payments (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  document_id text NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  amount numeric(14,2) NOT NULL CHECK (amount > 0),
+  payment_date date NOT NULL,
+  method text NOT NULL DEFAULT '',
+  reference text NOT NULL DEFAULT '',
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS exports (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -166,6 +176,7 @@ CREATE INDEX IF NOT EXISTS events_company_date_idx ON events(company_id, event_d
 CREATE INDEX IF NOT EXISTS documents_company_issue_idx ON documents(company_id, issue_date DESC);
 CREATE INDEX IF NOT EXISTS documents_party_idx ON documents(party_id);
 CREATE INDEX IF NOT EXISTS document_lines_document_idx ON document_lines(document_id, position);
+CREATE INDEX IF NOT EXISTS document_payments_document_idx ON document_payments(document_id, payment_date);
 CREATE INDEX IF NOT EXISTS audit_logs_entity_idx ON audit_logs(company_id, entity_type, entity_id, created_at DESC);
 
 CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS trigger AS $$

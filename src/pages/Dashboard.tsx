@@ -2,6 +2,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, CalendarDays, CheckCircle2, C
 import type { AppData, BusinessDocument, PageId } from '../types';
 import { documentTotals, formatCurrency, formatDate, statusTone } from '../lib/utils';
 import { getBillableParties, isParamedical } from '../lib/workspace';
+import { getAmountPaid, getOutstandingBalance, refreshDocumentStatus } from '../lib/payments';
 import { Avatar, Badge, Button, Card, EmptyState, PageHeader, ProgressBar, TextLink } from '../components/UI';
 
 interface DashboardProps {
@@ -18,9 +19,9 @@ const months = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Se
 export default function Dashboard({ data, onNavigate, onNewInvoice, onNewEvent, onSelectDocument }: DashboardProps) {
   const paramedical = isParamedical(data.company);
   const portfolio = getBillableParties(data);
-  const invoices = data.documents.filter((document) => document.kind === 'invoice');
-  const paid = invoices.filter((document) => document.status === 'Payée').reduce((sum, document) => sum + documentTotals(document).total, 0);
-  const pending = invoices.filter((document) => ['Envoyée', 'En retard'].includes(document.status)).reduce((sum, document) => sum + documentTotals(document).total, 0);
+  const invoices = data.documents.filter((document) => document.kind === 'invoice').map((document) => refreshDocumentStatus(document));
+  const paid = invoices.reduce((sum, document) => sum + getAmountPaid(document), 0);
+  const pending = invoices.filter((document) => ['Envoyée', 'En retard'].includes(document.status)).reduce((sum, document) => sum + getOutstandingBalance(document), 0);
   const late = invoices.filter((document) => document.status === 'En retard').length;
   const upcoming = [...data.events].filter((event) => event.status !== 'Annulé' && event.status !== 'Terminé').sort((a, b) => `${a.date}${a.start}`.localeCompare(`${b.date}${b.start}`)).slice(0, 4);
   const recent = invoices.sort((a, b) => b.issueDate.localeCompare(a.issueDate)).slice(0, 5);

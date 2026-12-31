@@ -136,9 +136,9 @@ export const createDocumentPdf = ({ document, company, customer, paymentSummary 
   const customerAddress = customer ? `${customer.address}\n${customer.postalCode} ${customer.city}` : '';
   const legalNotes = [
     document.notes,
-    `Pénalités de retard : ${company.latePenalty || 'Non précisées'}. Indemnité forfaitaire de recouvrement : 40 €.`,
+    document.kind === 'invoice' ? `Pénalités de retard : ${company.latePenalty || 'Non précisées'}. Indemnité forfaitaire de recouvrement : 40 €.` : '',
     document.lines.some((line) => line.vatRate === 0) ? 'TVA non applicable, article 293 B du CGI, pour les lignes concernées.' : '',
-    'Escompte pour paiement anticipé : néant.',
+    document.kind === 'invoice' ? 'Escompte pour paiement anticipé : néant.' : '',
   ].filter(Boolean).join(' ');
 
   const addTableHeader = (y: number) => {

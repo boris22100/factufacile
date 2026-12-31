@@ -42,6 +42,13 @@ describe('génération PDF des documents', () => {
     expect(pdf).toContain('(Reste à payer) Tj');
   });
 
+  it('réserve les pénalités de retard et les soldes aux factures', () => {
+    const quote = demoData.documents.find((document) => document.kind === 'quote')!;
+    const pdf = latin1(createDocumentPdf({ document: quote, company: demoData.company, customer: demoData.parties[0] }));
+    expect(pdf).not.toContain('Indemnité forfaitaire');
+    expect(pdf).not.toContain('Reste à payer');
+  });
+
   it('pagine les documents avec de nombreuses lignes', () => {
     const document = {
       ...demoData.documents[0],
