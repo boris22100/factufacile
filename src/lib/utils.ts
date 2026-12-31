@@ -64,21 +64,6 @@ export const documentsToCsv = (documents: BusinessDocument[]) => {
   return `\uFEFF${[header, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n')}`;
 };
 
-export const documentsToFec = (documents: BusinessDocument[], companySiren = '912456789') => {
-  const header = ['JournalCode', 'JournalLib', 'EcritureNum', 'EcritureDate', 'CompteNum', 'CompteLib', 'CompAuxNum', 'CompAuxLib', 'PieceRef', 'PieceDate', 'EcritureLib', 'Debit', 'Credit', 'EcritureLet', 'DateLet', 'ValidDate', 'Montantdevise', 'Idevise'];
-  const rows: (string | number)[][] = [];
-  documents.filter((document) => document.kind === 'invoice' && document.status !== 'Brouillon').forEach((document, index) => {
-    const totals = documentTotals(document);
-    const entry = `VT${String(index + 1).padStart(4, '0')}`;
-    const date = document.issueDate.replaceAll('-', '');
-    const base = ['VT', 'Ventes', entry, date, '411000', 'Clients', document.partyId, document.partyName, document.number, date, `Facture ${document.partyName}`, totals.total.toFixed(2), '0.00', '', '', '', '', '', ''];
-    rows.push(base);
-    rows.push(['VT', 'Ventes', entry, date, '707000', 'Ventes de prestations', '', '', document.number, date, `Facture ${document.partyName}`, '0.00', totals.subtotal.toFixed(2), '', '', '', '', '', '']);
-    if (totals.vat > 0) rows.push(['VT', 'Ventes', entry, date, '445710', 'TVA collectée', '', '', document.number, date, `TVA ${document.number}`, '0.00', totals.vat.toFixed(2), '', '', '', '', '', '']);
-  });
-  return `\uFEFF${[header, ...rows].map((row) => row.map(csvCell).join('\t')).join('\r\n')}`;
-};
-
 type UblParty = { name: string; email: string; vatNumber: string; address: string; postalCode: string; city: string };
 
 const xmlEscape = (value: string | number) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');

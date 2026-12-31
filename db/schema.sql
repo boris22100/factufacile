@@ -22,6 +22,12 @@ CREATE TABLE IF NOT EXISTS companies (
   phone text NOT NULL DEFAULT '',
   invoice_prefix text NOT NULL,
   payment_delay integer NOT NULL DEFAULT 30 CHECK (payment_delay >= 0),
+  customer_account text NOT NULL DEFAULT '411000',
+  sales_account text NOT NULL DEFAULT '707000',
+  vat_account text NOT NULL DEFAULT '445710',
+  bank_account text NOT NULL DEFAULT '512000',
+  sales_journal text NOT NULL DEFAULT 'VT',
+  bank_journal text NOT NULL DEFAULT 'BQ',
   late_penalty text NOT NULL DEFAULT '',
   pdp text NOT NULL DEFAULT 'Non configurée',
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -35,6 +41,12 @@ ALTER TABLE companies ADD COLUMN IF NOT EXISTS profession text NOT NULL DEFAULT 
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS professional_id text NOT NULL DEFAULT '';
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS practice_type text NOT NULL DEFAULT '';
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS retention_years integer NOT NULL DEFAULT 3;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS customer_account text NOT NULL DEFAULT '411000';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS sales_account text NOT NULL DEFAULT '707000';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS vat_account text NOT NULL DEFAULT '445710';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS bank_account text NOT NULL DEFAULT '512000';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS sales_journal text NOT NULL DEFAULT 'VT';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS bank_journal text NOT NULL DEFAULT 'BQ';
 ALTER TABLE companies DROP CONSTRAINT IF EXISTS companies_profile_check;
 ALTER TABLE companies ADD CONSTRAINT companies_profile_check CHECK (profile IN ('business', 'paramedical'));
 ALTER TABLE companies DROP CONSTRAINT IF EXISTS companies_retention_years_check;

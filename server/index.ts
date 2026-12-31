@@ -6,7 +6,8 @@ import { join } from 'node:path';
 import { demoData } from '../src/data';
 import { AuthService } from './auth';
 import { backupValidationError, createBackup, restoreBackup, type BackupPayload } from './backup';
-import { documentTotals, documentsToFec } from '../src/lib/utils';
+import { documentTotals } from '../src/lib/utils';
+import { accountingExportError, documentsToFec } from '../src/lib/accounting';
 import { canUsePartyKind, companySetupError, normalizeCompany } from '../src/lib/workspace';
 import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentLine, DocumentPayment, ExportRecord, Party } from '../src/types';
 
@@ -81,6 +82,12 @@ const mapCompany = (row: Row): Company => normalizeCompany({
   phone: row.phone,
   invoicePrefix: row.invoice_prefix,
   paymentDelay: Number(row.payment_delay),
+  customerAccount: row.customer_account ?? '411000',
+  salesAccount: row.sales_account ?? '707000',
+  vatAccount: row.vat_account ?? '445710',
+  bankAccount: row.bank_account ?? '512000',
+  salesJournal: row.sales_journal ?? 'VT',
+  bankJournal: row.bank_journal ?? 'BQ',
   latePenalty: row.late_penalty,
   pdp: row.pdp,
 });
@@ -232,10 +239,10 @@ async function upsertDocument(document: BusinessDocument) {
 
 async function upsertCompany(company: Company, client: PoolClient | Pool, action = 'update') {
   const normalized = normalizeCompany(company);
-  const values = [companyId, normalized.profile, normalized.setupCompleted, normalized.ownerName, normalized.profession, normalized.professionalId, normalized.practiceType, normalized.retentionYears, normalized.name, normalized.legalName, normalized.siren, normalized.siret, normalized.vatNumber, normalized.regime, normalized.address, normalized.postalCode, normalized.city, normalized.email, normalized.phone, normalized.invoicePrefix, normalized.paymentDelay, normalized.latePenalty, normalized.pdp];
-  await client.query(`INSERT INTO companies (id, profile, setup_completed, owner_name, profession, professional_id, practice_type, retention_years, name, legal_name, siren, siret, vat_number, regime, address, postal_code, city, email, phone, invoice_prefix, payment_delay, late_penalty, pdp)
+  const values = [companyId, normalized.profile, normalized.setupCompleted, normalized.ownerName, normalized.profession, normalized.professionalId, normalized.practiceType, normalized.retentionYears, normalized.name, normalized.legalName, normalized.siren, normalized.siret, normalized.vatNumber, normalized.regime, normalized.address, normalized.postalCode, normalized.city, normalized.email, normalized.phone, normalized.invoicePrefix, normalized.paymentDelay, normalized.customerAccount, normalized.salesAccount, normalized.vatAccount, normalized.bankAccount, normalized.salesJournal, normalized.bankJournal, normalized.latePenalty, normalized.pdp];
+  await client.query(`INSERT INTO companies (id, profile, setup_completed, owner_name, profession, professional_id, practice_type, retention_years, name, legal_name, siren, siret, vat_number, regime, address, postal_code, city, email, phone, invoice_prefix, payment_delay, customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal, late_penalty, pdp)
     VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})
-    ON CONFLICT (id) DO UPDATE SET profile = EXCLUDED.profile, setup_completed = EXCLUDED.setup_completed, owner_name = EXCLUDED.owner_name, profession = EXCLUDED.profession, professional_id = EXCLUDED.professional_id, practice_type = EXCLUDED.practice_type, retention_years = EXCLUDED.retention_years, name = EXCLUDED.name, legal_name = EXCLUDED.legal_name, siren = EXCLUDED.siren, siret = EXCLUDED.siret, vat_number = EXCLUDED.vat_number, regime = EXCLUDED.regime, address = EXCLUDED.address, postal_code = EXCLUDED.postal_code, city = EXCLUDED.city, email = EXCLUDED.email, phone = EXCLUDED.phone, invoice_prefix = EXCLUDED.invoice_prefix, payment_delay = EXCLUDED.payment_delay, late_penalty = EXCLUDED.late_penalty, pdp = EXCLUDED.pdp`, values);
+    ON CONFLICT (id) DO UPDATE SET profile = EXCLUDED.profile, setup_completed = EXCLUDED.setup_completed, owner_name = EXCLUDED.owner_name, profession = EXCLUDED.profession, professional_id = EXCLUDED.professional_id, practice_type = EXCLUDED.practice_type, retention_years = EXCLUDED.retention_years, name = EXCLUDED.name, legal_name = EXCLUDED.legal_name, siren = EXCLUDED.siren, siret = EXCLUDED.siret, vat_number = EXCLUDED.vat_number, regime = EXCLUDED.regime, address = EXCLUDED.address, postal_code = EXCLUDED.postal_code, city = EXCLUDED.city, email = EXCLUDED.email, phone = EXCLUDED.phone, invoice_prefix = EXCLUDED.invoice_prefix, payment_delay = EXCLUDED.payment_delay, customer_account = EXCLUDED.customer_account, sales_account = EXCLUDED.sales_account, vat_account = EXCLUDED.vat_account, bank_account = EXCLUDED.bank_account, sales_journal = EXCLUDED.sales_journal, bank_journal = EXCLUDED.bank_journal, late_penalty = EXCLUDED.late_penalty, pdp = EXCLUDED.pdp`, values);
   await audit(client, action, 'company', companyId);
 }
 
@@ -403,10 +410,13 @@ app.post('/api/exports', route(async (req, res) => {
   } else memoryData = { ...memoryData, exports: [record, ...memoryData.exports.filter((item) => item.id !== record.id)] };
   res.status(201).json(record);
 }));
-app.get('/api/exports/fec', route(async (_req, res) => {
+app.get('/api/exports/fec', route(async (req, res) => {
   const data = await getData();
-  res.setHeader('Content-Disposition', 'attachment; filename="FEC-factufacile.txt"');
-  res.type('text/plain').send(documentsToFec(data.documents, data.company.siren));
+  const period = req.query.period === undefined ? undefined : String(req.query.period);
+  const validationError = accountingExportError(data.documents, data.company, period);
+  if (validationError) { res.status(400).json({ error: validationError }); return; }
+  res.setHeader('Content-Disposition', `attachment; filename="FEC-${period ?? 'factufacile'}.txt"`);
+  res.type('text/plain').send(documentsToFec(data.documents, data.company, period));
 }));
 
 if (process.env.NODE_ENV === 'production') {

@@ -4,6 +4,10 @@ Prototype de facturation et de CRM pour indépendants, PME et professionnels du 
 
 Les documents sont téléchargeables en PDF A4. Les paiements partiels sont historisés, le solde et les retards sont calculés automatiquement, et une relance peut être préparée dans la messagerie pour les factures en retard. Le catalogue centralise les produits et prestations réutilisables avec leur prix HT et leur TVA.
 
+## Exports comptables
+
+Les comptes clients, ventes, TVA et banque ainsi que les journaux de ventes et de banque sont paramétrables dans **Paramètres → Facturation**. Les exports FEC, Sage, Cegid et EBP reposent sur des écritures équilibrées et des contrôles bloquants avant téléchargement. Les trames Sage, Cegid et EBP restent à faire valider par un expert-comptable. Consulter le [guide des exports comptables](docs/exports-comptables.md).
+
 ## Comptes et sauvegardes
 
 En production, l’authentification est obligatoire par défaut. Le premier lancement propose la création du compte propriétaire, puis la connexion par e-mail et mot de passe. Les rôles owner, member et readonly, les sessions HTTP-only, la protection CSRF et les exports/restaurations PostgreSQL sont documentés dans le [guide Comptes et sauvegardes](docs/auth-backup.md).

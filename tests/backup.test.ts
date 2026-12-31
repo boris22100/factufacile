@@ -22,6 +22,11 @@ describe('validation des sauvegardes', () => {
     expect(backupValidationError(makePayload())).toBe('');
   });
 
+  it('accepte une ancienne sauvegarde sans les paramètres comptables', () => {
+    const payload = makePayload();
+    for (const column of ['customer_account', 'sales_account', 'vat_account', 'bank_account', 'sales_journal', 'bank_journal']) delete payload.tables.companies[0][column];
+    expect(backupValidationError(payload)).toBe('');
+  });
   it('refuse les colonnes inconnues et les changements d’entreprise', () => {
     const unknown = makePayload();
     unknown.tables.parties[0].unexpected = 'value';
@@ -68,6 +73,17 @@ describe('restauration transactionnelle', () => {
     expect(queries.some((query) => query.text.includes('ON CONFLICT (id) DO UPDATE'))).toBe(true);
     expect(queries[queries.length - 1].text).toBe('COMMIT');
     expect(released()).toBe(true);
+  });
+
+  it('applique les valeurs comptables par défaut aux anciennes sauvegardes', async () => {
+    const payload = makePayload();
+    const defaults: Record<string, string> = { customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ' };
+    for (const column of Object.keys(defaults)) delete payload.tables.companies[0][column];
+    const { pool, queries } = fakePool();
+    await restoreBackup(pool, payload);
+    const insert = queries.find((query) => query.text.startsWith('INSERT INTO companies'))!;
+    const columns = listBackupTables().find((table) => table.name === 'companies')!.columns;
+    for (const [column, value] of Object.entries(defaults)) expect(insert.values?.[columns.indexOf(column)]).toBe(value);
   });
 
   it('annule toute la restauration en cas d’erreur SQL', async () => {

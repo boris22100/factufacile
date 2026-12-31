@@ -27,7 +27,7 @@ const definition = (name: string, tableColumns: string[], from: string, deleteQu
 });
 
 const definitions: TableDefinition[] = [
-  definition('companies', columns(['id', 'profile', 'setup_completed', 'owner_name', 'profession', 'professional_id', 'practice_type', 'retention_years', 'name', 'legal_name', 'siren', 'siret', 'vat_number', 'regime', 'address', 'postal_code', 'city', 'email', 'phone', 'invoice_prefix', 'payment_delay', 'late_penalty', 'pdp', 'created_at', 'updated_at']), 'companies t WHERE t.id = $1', ''),
+  definition('companies', columns(['id', 'profile', 'setup_completed', 'owner_name', 'profession', 'professional_id', 'practice_type', 'retention_years', 'name', 'legal_name', 'siren', 'siret', 'vat_number', 'regime', 'address', 'postal_code', 'city', 'email', 'phone', 'invoice_prefix', 'payment_delay', 'customer_account', 'sales_account', 'vat_account', 'bank_account', 'sales_journal', 'bank_journal', 'late_penalty', 'pdp', 'created_at', 'updated_at']), 'companies t WHERE t.id = $1', ''),
   definition('parties', columns(['id', 'company_id', 'kind', 'name', 'contact', 'email', 'phone', 'address', 'postal_code', 'city', 'country', 'siren', 'siret', 'vat_number', 'regime', 'status', 'tags', 'consent', 'consent_date', 'retention_until', 'notes', 'created_at', 'last_activity', 'total_billed', 'updated_at']), 'parties t WHERE t.company_id = $1', 'DELETE FROM parties WHERE company_id = $1'),
   definition('consent_records', columns(['id', 'party_id', 'purpose', 'granted', 'source', 'recorded_at', 'expires_at']), 'consent_records t JOIN parties p ON p.id = t.party_id WHERE p.company_id = $1', 'DELETE FROM consent_records WHERE party_id IN (SELECT id FROM parties WHERE company_id = $1)'),
   definition('gdpr_requests', columns(['id', 'party_id', 'request_type', 'status', 'details', 'requested_at', 'completed_at']), 'gdpr_requests t JOIN parties p ON p.id = t.party_id WHERE p.company_id = $1', 'DELETE FROM gdpr_requests WHERE party_id IN (SELECT id FROM parties WHERE company_id = $1)'),
@@ -42,6 +42,15 @@ const definitions: TableDefinition[] = [
 
 const deleteOrder = ['audit_logs', 'gdpr_requests', 'consent_records', 'document_payments', 'document_lines', 'documents', 'events', 'catalog_items', 'exports', 'parties'];
 
+const companyColumnDefaults: Row = {
+  customer_account: '411000',
+  sales_account: '707000',
+  vat_account: '445710',
+  bank_account: '512000',
+  sales_journal: 'VT',
+  bank_journal: 'BQ',
+};
+
 export const listBackupTables = () => definitions.map((definition) => ({ name: definition.name, columns: [...definition.columns] }));
 
 export const backupValidationError = (payload: BackupPayload) => {
@@ -54,7 +63,7 @@ export const backupValidationError = (payload: BackupPayload) => {
     for (const row of rows) {
       if (!row || typeof row !== 'object' || Array.isArray(row) || typeof row.id !== 'string' || !row.id) return `Ligne invalide dans ${definition.name}.`;
       if ('company_id' in row && row.company_id !== companyId) return `Entreprise invalide dans ${definition.name}.`;
-      for (const column of definition.columns) if (!(column in row)) return `Colonne ${column} absente dans ${definition.name}.`;
+      for (const column of definition.columns) if (!(column in row) && !(definition.name === 'companies' && column in companyColumnDefaults)) return `Colonne ${column} absente dans ${definition.name}.`;
       for (const column of Object.keys(row)) if (!definition.columns.includes(column)) return `Colonne non autorisée dans ${definition.name} : ${column}.`;
     }
   }
@@ -97,7 +106,7 @@ const databaseValue = (value: unknown) => {
 
 const insertRow = async (client: PoolClient, definition: TableDefinition, row: Row) => {
   const names = definition.columns;
-  const values = names.map((name) => databaseValue(row[name]));
+  const values = names.map((name) => databaseValue(row[name] === undefined && definition.name === 'companies' ? companyColumnDefaults[name] : row[name]));
   const updates = names.filter((name) => name !== 'id').map((name) => `${name} = EXCLUDED.${name}`).join(', ');
   await client.query(`INSERT INTO ${definition.name} (${names.join(', ')}) VALUES (${names.map((_, index) => `$${index + 1}`).join(', ')}) ON CONFLICT (id) DO UPDATE SET ${updates}`, values);
 };

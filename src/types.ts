@@ -31,6 +31,12 @@ export interface Company {
   phone: string;
   invoicePrefix: string;
   paymentDelay: number;
+  customerAccount: string;
+  salesAccount: string;
+  vatAccount: string;
+  bankAccount: string;
+  salesJournal: string;
+  bankJournal: string;
   latePenalty: string;
   pdp: string;
 }
