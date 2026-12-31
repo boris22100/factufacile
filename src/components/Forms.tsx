@@ -23,9 +23,9 @@ function PartyOptions({ data, parties }: { data: AppData; parties: Party[] }) {
   </>;
 }
 
-export function EventFormModal({ data, initialType = 'Rendez-vous', initialEvent, onClose, onSave }: { data: AppData; initialType?: EventKind; initialEvent?: CalendarEvent; onClose: () => void; onSave: (event: CalendarEvent) => void }) {
+export function EventFormModal({ data, initialType = 'Rendez-vous', initialDate, initialEvent, onClose, onSave }: { data: AppData; initialType?: EventKind; initialDate?: string; initialEvent?: CalendarEvent; onClose: () => void; onSave: (event: CalendarEvent) => void }) {
   const parties = getBillableParties(data);
-  const [form, setForm] = useState({ title: initialEvent?.title ?? '', type: initialEvent?.type ?? initialType, partyId: initialEvent?.partyId ?? parties[0]?.id ?? '', date: initialEvent?.date ?? today(), start: initialEvent?.start ?? '09:00', end: initialEvent?.end ?? '10:00', location: initialEvent?.location ?? '', status: initialEvent?.status ?? 'Planifié' as EventStatus, description: initialEvent?.description ?? '', amount: initialEvent?.amount ?? 0 });
+  const [form, setForm] = useState({ title: initialEvent?.title ?? '', type: initialEvent?.type ?? initialType, partyId: initialEvent?.partyId ?? parties[0]?.id ?? '', date: initialEvent?.date ?? initialDate ?? today(), start: initialEvent?.start ?? '09:00', end: initialEvent?.end ?? '10:00', location: initialEvent?.location ?? '', status: initialEvent?.status ?? 'Planifié' as EventStatus, description: initialEvent?.description ?? '', amount: initialEvent?.amount ?? 0 });
   const update = (field: keyof typeof form, value: string | number) => setForm((current) => ({ ...current, [field]: value }));
   const submit = (event: FormEvent) => {
     event.preventDefault();

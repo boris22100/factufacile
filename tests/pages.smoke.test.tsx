@@ -17,11 +17,19 @@ const noop = () => undefined;
 describe('rendu des écrans métier', () => {
   it('rend les annuaires, le calendrier et la facturation', () => {
     const contacts = renderToString(<Contacts data={demoData} kind="client" onAdd={noop} onUpdate={noop} onDelete={noop} onClearSelection={noop} notify={notify} />);
-    const agenda = renderToString(<Agenda data={demoData} mode="agenda" onAdd={noop} onUpdate={noop} onCreateInvoice={noop} onClearSelection={noop} notify={notify} />);
+    const agenda = renderToString(<Agenda data={demoData} mode="agenda" initialDate="2026-12-30" onAdd={noop} onUpdate={noop} onCreateInvoice={noop} onClearSelection={noop} notify={notify} />);
     const invoices = renderToString(<Invoices data={demoData} onNew={noop} onUpdate={noop} onDelete={noop} onConvert={noop} onClearSelection={noop} notify={notify} />);
     expect(contacts).toContain('Maison Lambert');
     expect(agenda).toContain('Atelier cadrage refonte');
     expect(invoices).toContain('FAC-2026-0048');
+  });
+
+  it('calcule la charge et positionne les événements à leur horaire', () => {
+    const agenda = renderToString(<Agenda data={demoData} mode="agenda" initialDate="2026-12-30" onAdd={noop} onUpdate={noop} onCreateInvoice={noop} onClearSelection={noop} notify={notify} />);
+    expect(agenda).toContain('30 h 30');
+    expect(agenda).toContain('top:96px');
+    expect(agenda).toContain('height:64px');
+    expect(agenda).toContain('base de 35 h');
   });
 
   it('rend les exports, la conformité et les paramètres', () => {
@@ -36,9 +44,11 @@ describe('rendu des écrans métier', () => {
   it('rend les trois formulaires de création', () => {
     const party = renderToString(<PartyFormModal company={demoData.company} kind="client" onClose={noop} onSave={noop} />);
     const event = renderToString(<EventFormModal data={demoData} onClose={noop} onSave={noop} />);
+    const scheduledEvent = renderToString(<EventFormModal data={demoData} initialDate="2027-01-05" onClose={noop} onSave={noop} />);
     const document = renderToString(<DocumentFormModal data={demoData} kind="invoice" onClose={noop} onSave={noop} />);
     expect(party).toContain('Confidentialité');
     expect(event).toContain('Ajouter à l’agenda');
+    expect(scheduledEvent).toContain('value="2027-01-05"');
     expect(document).toContain('Prestations &amp; produits');
   });
 
