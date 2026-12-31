@@ -10,6 +10,7 @@ import Exports from '../src/pages/Exports';
 import Compliance from '../src/pages/Compliance';
 import Settings from '../src/pages/Settings';
 import { DocumentFormModal, EventFormModal, PartyFormModal } from '../src/components/Forms';
+import PaymentModal from '../src/components/PaymentModal';
 
 const notify = () => undefined;
 const noop = () => undefined;
@@ -50,6 +51,13 @@ describe('rendu des écrans métier', () => {
     expect(event).toContain('Ajouter à l’agenda');
     expect(scheduledEvent).toContain('value="2027-01-05"');
     expect(document).toContain('Prestations &amp; produits');
+  });
+
+  it('rend le formulaire de paiement avec le solde restant', () => {
+    const modal = renderToString(<PaymentModal document={demoData.documents[0]} onClose={noop} onSave={noop} />);
+    expect(modal).toContain('Reste à payer');
+    expect(modal).toContain('Enregistrer le paiement');
+    expect(modal).toContain('value="3000.00"');
   });
 
   it('ne montre pas les indicateurs de démo dans un espace vierge', () => {

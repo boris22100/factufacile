@@ -84,6 +84,15 @@ export interface DocumentLine {
   vatRate: number;
 }
 
+export interface DocumentPayment {
+  id: string;
+  amount: number;
+  date: string;
+  method: string;
+  reference: string;
+  createdAt: string;
+}
+
 export interface BusinessDocument {
   id: string;
   kind: DocumentKind;
@@ -97,6 +106,7 @@ export interface BusinessDocument {
   lines: DocumentLine[];
   notes: string;
   paymentMethod: string;
+  payments?: DocumentPayment[];
   createdAt: string;
   sentAt?: string;
   paidAt?: string;

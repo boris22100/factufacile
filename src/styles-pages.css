@@ -424,3 +424,15 @@ dl { margin: 0; }
 .invoice-totals .grand-total { padding-top: 9px; margin-top: 3px; color: var(--text); font-size: 12px; border-top: 1px solid var(--border); }
 .invoice-totals .grand-total strong { color: var(--primary); font-size: 16px; }
 .danger-hover:hover { color: var(--red) !important; background: var(--red-soft) !important; }
+.payment-summary, .document-payment-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.payment-summary { margin-bottom: 18px; }
+.payment-summary > div, .document-payment-kpis > div { display: flex; flex-direction: column; gap: 5px; padding: 12px; background: var(--surface-soft); border: 1px solid var(--border); border-radius: 7px; }
+.payment-summary span, .document-payment-kpis span { color: var(--muted); font-size: 9px; }
+.payment-summary strong, .document-payment-kpis strong { color: var(--text-soft); font-size: 13px; }
+.document-payments { padding: 14px 0; border-top: 1px solid var(--border); }
+.payment-history { margin-top: 12px; }
+.payment-history-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border); }
+.payment-history-row:last-child { border-bottom: 0; }
+.payment-history-row > span { display: flex; flex-direction: column; gap: 3px; }
+.payment-history-row small { color: var(--muted); font-size: 9px; }
+.form-error { padding: 9px 11px; margin: 12px 0 0; color: var(--red); font-size: 10px; background: var(--red-soft); border-radius: 6px; }

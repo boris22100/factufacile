@@ -4,9 +4,9 @@ import { Pool, type PoolClient } from 'pg';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { demoData } from '../src/data';
-import { documentsToFec } from '../src/lib/utils';
+import { documentTotals, documentsToFec } from '../src/lib/utils';
 import { canUsePartyKind, companySetupError, normalizeCompany } from '../src/lib/workspace';
-import type { AppData, BusinessDocument, CalendarEvent, Company, DocumentLine, ExportRecord, Party } from '../src/types';
+import type { AppData, BusinessDocument, CalendarEvent, Company, DocumentLine, DocumentPayment, ExportRecord, Party } from '../src/types';
 
 const app = express();
 const pool = process.env.DATABASE_URL ? new Pool({ connectionString: process.env.DATABASE_URL, max: 10 }) : null;
@@ -66,13 +66,26 @@ const mapEvent = (row: Row): CalendarEvent => ({
   status: row.status, description: row.description, amount: Number(row.amount),
 });
 const mapLine = (row: Row): DocumentLine => ({ id: row.id, description: row.description, quantity: Number(row.quantity), unitPrice: Number(row.unit_price), vatRate: Number(row.vat_rate) });
-const mapDocument = (row: Row, lines: Row[]): BusinessDocument => ({
+const mapPayment = (row: Row): DocumentPayment => ({ id: row.id, amount: Number(row.amount), date: dateOnly(row.payment_date), method: row.method, reference: row.reference, createdAt: dateTime(row.created_at) });
+const mapDocument = (row: Row, lines: Row[], payments: Row[]): BusinessDocument => ({
   id: row.id, kind: row.kind, number: row.number, partyId: row.party_id ?? '', partyName: row.party_name,
   issueDate: dateOnly(row.issue_date), dueDate: dateOnly(row.due_date), status: row.status, regime: row.regime,
   lines: lines.filter((line) => line.document_id === row.id).sort((a, b) => a.position - b.position).map(mapLine),
+  payments: payments.filter((payment) => payment.document_id === row.id).sort((a, b) => String(a.payment_date).localeCompare(String(b.payment_date))).map(mapPayment),
   notes: row.notes, paymentMethod: row.payment_method, createdAt: dateTime(row.created_at), sentAt: dateTime(row.sent_at) || undefined, paidAt: dateTime(row.paid_at) || undefined,
 });
 const mapExport = (row: Row): ExportRecord => ({ id: row.id, name: row.name, format: row.format, date: dateTime(row.created_at), status: row.status, size: row.size });
+const documentPaymentError = (document: BusinessDocument) => {
+  const payments = document.payments ?? [];
+  for (const payment of payments) {
+    if (!payment.id || !payment.date || !Number.isFinite(payment.amount) || payment.amount <= 0) return 'Identifiant, date et montant positif requis pour chaque paiement';
+  }
+  const paid = payments.reduce((sum, payment) => sum + payment.amount, 0);
+  const total = documentTotals(document).total;
+  if (paid > total + 0.001) return 'Le total des paiements dépasse le total du document';
+  if (document.status === 'Payée' && payments.length > 0 && paid < total - 0.001) return 'Le statut Payée est incompatible avec un historique de paiement partiel';
+  return '';
+};
 
 async function databaseAvailable() {
   if (!pool) return false;
@@ -95,18 +108,19 @@ async function readPostgresData(): Promise<AppData> {
   if (!pool) throw new Error('PostgreSQL non configuré');
   const companyResult = await pool.query('SELECT * FROM companies WHERE id = $1', [companyId]);
   if (!companyResult.rows[0]) return cloneDemo();
-  const [partiesResult, eventsResult, documentsResult, linesResult, exportsResult] = await Promise.all([
+  const [partiesResult, eventsResult, documentsResult, linesResult, paymentsResult, exportsResult] = await Promise.all([
     pool.query('SELECT * FROM parties WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
     pool.query('SELECT * FROM events WHERE company_id = $1 ORDER BY event_date, start_time', [companyId]),
     pool.query('SELECT * FROM documents WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
     pool.query('SELECT * FROM document_lines WHERE document_id IN (SELECT id FROM documents WHERE company_id = $1) ORDER BY position', [companyId]),
+    pool.query('SELECT * FROM document_payments WHERE document_id IN (SELECT id FROM documents WHERE company_id = $1) ORDER BY payment_date, created_at', [companyId]),
     pool.query('SELECT * FROM exports WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
   ]);
   return {
     company: mapCompany(companyResult.rows[0]),
     parties: partiesResult.rows.map(mapParty),
     events: eventsResult.rows.map(mapEvent),
-    documents: documentsResult.rows.map((row) => mapDocument(row, linesResult.rows)),
+    documents: documentsResult.rows.map((row) => mapDocument(row, linesResult.rows, paymentsResult.rows)),
     exports: exportsResult.rows.map(mapExport),
   };
 }
@@ -152,6 +166,10 @@ async function upsertDocument(document: BusinessDocument) {
     await client.query('DELETE FROM document_lines WHERE document_id = $1', [document.id]);
     for (const [index, line] of document.lines.entries()) {
       await client.query('INSERT INTO document_lines (id, document_id, position, description, quantity, unit_price, vat_rate) VALUES ($1, $2, $3, $4, $5, $6, $7)', [line.id, document.id, index, line.description, line.quantity, line.unitPrice, line.vatRate]);
+    }
+    await client.query('DELETE FROM document_payments WHERE document_id = $1', [document.id]);
+    for (const payment of document.payments ?? []) {
+      await client.query('INSERT INTO document_payments (id, document_id, amount, payment_date, method, reference, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)', [payment.id, document.id, payment.amount, payment.date, payment.method, payment.reference, payment.createdAt]);
     }
     await audit(client, 'upsert', 'document', document.id);
     await client.query('COMMIT');
@@ -229,12 +247,16 @@ app.put('/api/events/:id', route(async (req, res) => {
 app.post('/api/documents', route(async (req, res) => {
   const document = req.body as BusinessDocument;
   if (!document.number || !document.partyName || !document.lines?.length) { res.status(400).json({ error: 'Numéro, destinataire et lignes requis' }); return; }
+  const paymentError = documentPaymentError(document);
+  if (paymentError) { res.status(400).json({ error: paymentError }); return; }
   if (await useDatabase()) await upsertDocument(document);
   else memoryData = { ...memoryData, documents: [document, ...memoryData.documents.filter((item) => item.id !== document.id)] };
   res.status(201).json(document);
 }));
 app.put('/api/documents/:id', route(async (req, res) => {
   const document = { ...(req.body as BusinessDocument), id: String(req.params.id) };
+  const paymentError = documentPaymentError(document);
+  if (paymentError) { res.status(400).json({ error: paymentError }); return; }
   if (await useDatabase()) await upsertDocument(document);
   else memoryData = { ...memoryData, documents: memoryData.documents.map((item) => item.id === document.id ? document : item) };
   res.json(document);

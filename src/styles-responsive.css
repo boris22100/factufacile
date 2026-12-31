@@ -181,6 +181,7 @@
   .setting-row { align-items: flex-start; }
   .setting-row > div { max-width: 80%; }
   .toast { right: 15px; bottom: 15px; left: 15px; }
+  .payment-summary, .document-payment-kpis { grid-template-columns: 1fr; }
 }
 @media print {
   body { background: #fff; }

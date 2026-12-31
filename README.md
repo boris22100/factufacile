@@ -2,12 +2,14 @@
 
 Prototype de facturation et de CRM pour indépendants, PME et professionnels du paramédical, inspiré d’ERPNext. Un assistant initial paramètre l’activité et la facturation, avec des fiches clients, patients et fournisseurs distinctes.
 
+Les documents sont téléchargeables en PDF A4. Les paiements partiels sont historisés, le solde et les retards sont calculés automatiquement, et une relance peut être préparée dans la messagerie pour les factures en retard.
+
 ## Docker Compose
 
 Prérequis : Docker Compose, une image FactuFacile préconstruite et PostgreSQL externe.
 
 1. Copier `.env.example` vers `.env`, puis renseigner `FACTUFACILE_IMAGE` et `DATABASE_URL`.
-2. Initialiser la base avec `db/schema.sql` et `psql`. Adapter `db/seed.sql` avant d’utiliser des données de démonstration.
+2. Initialiser ou mettre à jour la base avec `db/schema.sql` et `psql` (script idempotent). Adapter `db/seed.sql` avant d’utiliser des données de démonstration.
 3. Avec l’image GHCR privée, s’authentifier puis démarrer :
 
 ```bash
