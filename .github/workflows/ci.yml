@@ -99,6 +99,23 @@ jobs:
           path: trivy-image.json
           if-no-files-found: ignore
           retention-days: 7
+  cii-validation:
+    name: CII XSD & Schematron
+    needs: security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Validate generated CII with official schemas
+        run: bash validation/cii/validate.sh
   postgres:
     name: PostgreSQL
     needs: security
