@@ -84,6 +84,29 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     expect(count.rows[0].count).toBe(1);
   });
 
+  it('migre les champs fiscaux et rejoue le schéma sans perte', async () => {
+    await applySchema();
+    await query(seedSql);
+    await query('ALTER TABLE documents DROP COLUMN origin_document_id');
+    await query('ALTER TABLE document_lines DROP COLUMN vat_category, DROP COLUMN vat_exemption_reason');
+    await applySchema();
+    await applySchema();
+    const columns = await query("SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'documents' AND column_name = 'origin_document_id') OR (table_name = 'document_lines' AND column_name IN ('vat_category', 'vat_exemption_reason'))) ORDER BY table_name, column_name");
+    expect(columns.rows).toEqual([
+      { table_name: 'document_lines', column_name: 'vat_category' },
+      { table_name: 'document_lines', column_name: 'vat_exemption_reason' },
+      { table_name: 'documents', column_name: 'origin_document_id' },
+    ]);
+    const lines = await query('SELECT vat_category, vat_exemption_reason FROM document_lines ORDER BY position');
+    expect(lines.rows).toEqual([
+      { vat_category: null, vat_exemption_reason: '' },
+      { vat_category: null, vat_exemption_reason: '' },
+    ]);
+    const index = await query("SELECT COUNT(*)::int AS count FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'documents' AND indexname = 'documents_origin_idx'");
+    expect(index.rows[0].count).toBe(1);
+    await expect(query("INSERT INTO document_lines (id, document_id, position, description, quantity, unit_price, vat_rate, vat_category) VALUES ('bad-vat', 'doc-1', 99, 'Invalide', 1, 1, 20, 'Z')")).rejects.toThrow(/document_lines_vat_category_check/);
+  });
+
   it('restaure les données métier et conserve les utilisateurs et sessions', async () => {
     await applySchema();
     await query(seedSql);
@@ -144,9 +167,32 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     delete backup.tables.document_reminders;
     delete backup.tables.pdp_events;
     delete backup.tables.smtp_settings;
+    delete backup.tables.documents[0].origin_document_id;
+    for (const line of backup.tables.document_lines) {
+      delete line.vat_category;
+      delete line.vat_exemption_reason;
+    }
     await restoreBackup(pool!, backup);
     const result = await query("SELECT customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal, email_notifications, automatic_reminders FROM companies WHERE id = 'default'");
     expect(result.rows[0]).toEqual({ customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ', email_notifications: false, automatic_reminders: false });
+    const fiscalDefaults = await query("SELECT (SELECT origin_document_id FROM documents WHERE id = 'doc-1') AS origin_document_id, (SELECT vat_category FROM document_lines WHERE document_id = 'doc-1' ORDER BY position LIMIT 1) AS vat_category, (SELECT vat_exemption_reason FROM document_lines WHERE document_id = 'doc-1' ORDER BY position LIMIT 1) AS vat_exemption_reason");
+    expect(fiscalDefaults.rows[0]).toEqual({ origin_document_id: null, vat_category: null, vat_exemption_reason: '' });
+  });
+
+  it('conserve les catégories, motifs et références d’avoir dans les sauvegardes', async () => {
+    await applySchema();
+    await query(seedSql);
+    await query("UPDATE document_lines SET vat_category = 'S', vat_exemption_reason = '' WHERE document_id = 'doc-1'");
+    await query("INSERT INTO documents (id, company_id, party_id, party_name, kind, number, issue_date, due_date, status, regime, origin_document_id) VALUES ('doc-credit', 'default', 'party-1', 'Maison Lambert', 'credit', 'AV-2027-0001', '2027-01-15', '2027-02-14', 'Avoir', 'BIC', 'doc-1')");
+    await query("INSERT INTO document_lines (id, document_id, position, description, quantity, unit_price, vat_rate, vat_category, vat_exemption_reason) VALUES ('line-credit', 'doc-credit', 0, 'Avoir prestation', 1, 100, 0, 'E', 'Exonération documentée')");
+    const backup = await jsonBackup();
+    expect(backup.tables.documents.find((row) => row.id === 'doc-credit')?.origin_document_id).toBe('doc-1');
+    expect(backup.tables.document_lines.find((row) => row.id === 'line-credit')).toMatchObject({ vat_category: 'E', vat_exemption_reason: 'Exonération documentée' });
+    await query("DELETE FROM documents WHERE id = 'doc-credit'");
+    const counts = await restoreBackup(pool!, backup);
+    expect(counts).toMatchObject({ documents: 2, document_lines: 3 });
+    const restored = await query("SELECT d.origin_document_id, l.vat_category, l.vat_exemption_reason FROM documents d JOIN document_lines l ON l.document_id = d.id WHERE d.id = 'doc-credit'");
+    expect(restored.rows).toEqual([{ origin_document_id: 'doc-1', vat_category: 'E', vat_exemption_reason: 'Exonération documentée' }]);
   });
 
   it('historise les déclarations PDP manuelles et les restaure sans transmission', async () => {

@@ -435,6 +435,9 @@ dl { margin: 0; }
 .invoice-line-head { padding: 7px 0; color: var(--muted); font-size: 9px; text-transform: uppercase; }
 .invoice-line-row { padding: 5px 0; }
 .invoice-line-row > strong { font-size: 10px; text-align: right; }
+.invoice-line-item { min-width: 650px; padding-bottom: 7px; margin-bottom: 5px; border-bottom: 1px solid var(--border); }
+.invoice-line-fiscal { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(260px, 2fr); gap: 12px; padding: 8px 0; }
+.invoice-line-fiscal .field-label { font-size: 9px; }
 .invoice-totals { display: flex; flex-direction: column; gap: 7px; width: 245px; padding: 12px 0 0; margin-left: auto; }
 .invoice-totals > div { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; }
 .invoice-totals strong { color: var(--text-soft); }

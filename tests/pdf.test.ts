@@ -49,6 +49,24 @@ describe('génération PDF des documents', () => {
     expect(pdf).not.toContain('Reste à payer');
   });
 
+  it('n’ajoute pas automatiquement la mention de franchise en base', () => {
+    const invoice = latin1(createDocumentPdf({ document: demoData.documents[0], company: demoData.company, customer: demoData.parties[0] }));
+    expect(invoice).not.toContain('article 293 B');
+    const source = demoData.documents.find((item) => item.id === 'doc-4')!;
+    const document = { ...source, notes: '', lines: [{ ...source.lines[0], vatExemptionReason: 'Motif E' }] };
+    const pdf = latin1(createDocumentPdf({ document, company: demoData.company }));
+    expect(pdf).toContain('TVA E : Motif E');
+    expect(pdf).not.toContain('article 293 B');
+  });
+
+  it('imprime la référence de la facture d’origine d’un avoir', () => {
+    const origin = demoData.documents[0];
+    const credit = { ...origin, id: 'doc-credit', kind: 'credit' as const, number: 'AV-2027-0001', status: 'Avoir' as const, issueDate: '2027-01-15', originDocumentId: origin.id };
+    const pdf = latin1(createDocumentPdf({ document: credit, company: demoData.company, customer: demoData.parties[0], originDocument: origin }));
+    expect(pdf).toContain('(AV-2027-0001) Tj');
+    expect(pdf).toContain('FAC-2026-0048');
+  });
+
   it('pagine les documents avec de nombreuses lignes', () => {
     const document = {
       ...demoData.documents[0],

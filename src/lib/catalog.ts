@@ -10,6 +10,8 @@ export const catalogItemToLine = (item: CatalogItem, id: string): DocumentLine =
   quantity: 1,
   unitPrice: item.unitPrice,
   vatRate: item.vatRate,
+  vatCategory: item.vatRate > 0 ? 'S' : undefined,
+  vatExemptionReason: '',
 });
 
 export const catalogValidationError = (item: CatalogItem) => {

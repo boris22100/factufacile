@@ -138,12 +138,15 @@ CREATE TABLE IF NOT EXISTS documents (
   regime text NOT NULL CHECK (regime IN ('BIC', 'BNC')),
   notes text NOT NULL DEFAULT '',
   payment_method text NOT NULL DEFAULT '',
+  origin_document_id text,
   created_at timestamptz NOT NULL DEFAULT now(),
   sent_at timestamptz,
   paid_at timestamptz,
   updated_at timestamptz NOT NULL DEFAULT now(),
   UNIQUE (company_id, number)
 );
+
+ALTER TABLE documents ADD COLUMN IF NOT EXISTS origin_document_id text;
 
 CREATE TABLE IF NOT EXISTS document_lines (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
@@ -152,8 +155,16 @@ CREATE TABLE IF NOT EXISTS document_lines (
   description text NOT NULL,
   quantity numeric(12,2) NOT NULL CHECK (quantity > 0),
   unit_price numeric(14,2) NOT NULL CHECK (unit_price >= 0),
-  vat_rate numeric(5,2) NOT NULL CHECK (vat_rate IN (0, 2.1, 5.5, 10, 20))
+  vat_rate numeric(5,2) NOT NULL CHECK (vat_rate IN (0, 2.1, 5.5, 10, 20)),
+  vat_category text,
+  vat_exemption_reason text NOT NULL DEFAULT '',
+  CONSTRAINT document_lines_vat_category_check CHECK (vat_category IS NULL OR vat_category IN ('S', 'E', 'AE'))
 );
+
+ALTER TABLE document_lines ADD COLUMN IF NOT EXISTS vat_category text;
+ALTER TABLE document_lines ADD COLUMN IF NOT EXISTS vat_exemption_reason text NOT NULL DEFAULT '';
+ALTER TABLE document_lines DROP CONSTRAINT IF EXISTS document_lines_vat_category_check;
+ALTER TABLE document_lines ADD CONSTRAINT document_lines_vat_category_check CHECK (vat_category IS NULL OR vat_category IN ('S', 'E', 'AE'));
 
 CREATE TABLE IF NOT EXISTS document_payments (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
@@ -306,6 +317,7 @@ CREATE INDEX IF NOT EXISTS parties_name_idx ON parties(company_id, name);
 CREATE INDEX IF NOT EXISTS events_company_date_idx ON events(company_id, event_date, start_time);
 CREATE INDEX IF NOT EXISTS documents_company_issue_idx ON documents(company_id, issue_date DESC);
 CREATE INDEX IF NOT EXISTS documents_party_idx ON documents(party_id);
+CREATE INDEX IF NOT EXISTS documents_origin_idx ON documents(company_id, origin_document_id);
 CREATE INDEX IF NOT EXISTS document_lines_document_idx ON document_lines(document_id, position);
 CREATE INDEX IF NOT EXISTS document_payments_document_idx ON document_payments(document_id, payment_date);
 CREATE INDEX IF NOT EXISTS document_reminders_attempt_idx ON document_reminders(attempted_at, status);
