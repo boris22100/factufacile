@@ -11,6 +11,7 @@ import { deleteSmtpSettings, getSmtpSettings, saveSmtpSettings, SmtpSettingsErro
 import { backupValidationError, createBackup, restoreBackup, type BackupPayload } from './backup';
 import { decryptBackup, readBackupKey } from './backup-vault';
 import { documentTotals } from '../src/lib/utils';
+import { mapPdpEvent, PdpError, recordPdpEvent } from './pdp';
 import { accountingExportError, documentsToFec } from '../src/lib/accounting';
 import { canUsePartyKind, companySetupError, normalizeCompany } from '../src/lib/workspace';
 import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentLine, DocumentPayment, ExportRecord, Party, SmtpSettingsInput } from '../src/types';
@@ -168,7 +169,7 @@ async function readPostgresData(): Promise<AppData> {
   if (!pool) throw new Error('PostgreSQL non configuré');
   const companyResult = await pool.query('SELECT * FROM companies WHERE id = $1', [companyId]);
   if (!companyResult.rows[0]) return cloneDemo();
-  const [partiesResult, eventsResult, documentsResult, linesResult, paymentsResult, catalogResult, exportsResult] = await Promise.all([
+  const [partiesResult, eventsResult, documentsResult, linesResult, paymentsResult, catalogResult, exportsResult, pdpEventsResult] = await Promise.all([
     pool.query('SELECT * FROM parties WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
     pool.query('SELECT * FROM events WHERE company_id = $1 ORDER BY event_date, start_time', [companyId]),
     pool.query('SELECT * FROM documents WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
@@ -176,6 +177,7 @@ async function readPostgresData(): Promise<AppData> {
     pool.query('SELECT * FROM document_payments WHERE document_id IN (SELECT id FROM documents WHERE company_id = $1) ORDER BY payment_date, created_at', [companyId]),
     pool.query('SELECT * FROM catalog_items WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
     pool.query('SELECT * FROM exports WHERE company_id = $1 ORDER BY created_at DESC', [companyId]),
+    pool.query('SELECT * FROM pdp_events WHERE company_id = $1 ORDER BY occurred_at, recorded_at', [companyId]),
   ]);
   return {
     company: mapCompany(companyResult.rows[0]),
@@ -184,6 +186,7 @@ async function readPostgresData(): Promise<AppData> {
     documents: documentsResult.rows.map((row) => mapDocument(row, linesResult.rows, paymentsResult.rows)),
     catalog: catalogResult.rows.map(mapCatalogItem),
     exports: exportsResult.rows.map(mapExport),
+    pdpEvents: pdpEventsResult.rows.map(mapPdpEvent),
   };
 }
 
@@ -387,6 +390,11 @@ app.put('/api/documents/:id', route(async (req, res) => {
   else memoryData = { ...memoryData, documents: memoryData.documents.map((item) => item.id === document.id ? document : item) };
   res.json(document);
 }));
+app.post('/api/documents/:id/pdp-events', auth.requireOwner, route(async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!pool || !await useDatabase()) throw new PdpError(503, 'PostgreSQL est requis pour conserver l’historique PDP.');
+  res.status(201).json(await recordPdpEvent(pool, String(req.params.id), req.body, requestActor(req)));
+}));
 app.delete('/api/documents/:id', route(async (req, res) => {
   const current = memoryData.documents.find((document) => document.id === String(req.params.id));
   if (await useDatabase() && pool) {
@@ -395,7 +403,7 @@ app.delete('/api/documents/:id', route(async (req, res) => {
     await pool.query('DELETE FROM documents WHERE id = $1 AND company_id = $2', [String(req.params.id), companyId]);
   } else {
     if (current && current.status !== 'Brouillon') { res.status(409).json({ error: 'Une pièce émise ne peut pas être supprimée' }); return; }
-    memoryData = { ...memoryData, documents: memoryData.documents.filter((document) => document.id !== String(req.params.id)) };
+    memoryData = { ...memoryData, documents: memoryData.documents.filter((document) => document.id !== String(req.params.id)), pdpEvents: memoryData.pdpEvents.filter((event) => event.documentId !== String(req.params.id)) };
   }
   res.status(204).end();
 }));
@@ -432,7 +440,7 @@ app.post('/api/setup', route(async (req, res) => {
     }
   } else {
     if (memoryData.company.setupCompleted !== false) { res.status(409).json({ error: 'Le paramétrage initial est déjà terminé' }); return; }
-    if (!keepDemoData) memoryData = { ...memoryData, parties: [], events: [], documents: [], catalog: [], exports: [] };
+    if (!keepDemoData) memoryData = { ...memoryData, parties: [], events: [], documents: [], catalog: [], exports: [], pdpEvents: [] };
     memoryData = { ...memoryData, company };
   }
   res.json(await getData());
@@ -482,6 +490,7 @@ if (process.env.NODE_ENV === 'production') {
 app.use((error: Error & { type?: string }, _req: Request, res: Response, _next: NextFunction) => {
   if (error instanceof AuditError) { res.status(error.status).json({ error: error.message }); return; }
   if (error instanceof SmtpSettingsError) { res.status(error.status).json({ error: error.message }); return; }
+  if (error instanceof PdpError) { res.status(error.status).json({ error: error.message }); return; }
   if (error.type === 'entity.parse.failed') { res.status(400).json({ error: 'JSON invalide.' }); return; }
   if (error.type === 'entity.too.large') { res.status(413).json({ error: 'Corps de requête trop volumineux.' }); return; }
   res.status(500).json({ error: 'Erreur interne du serveur' });

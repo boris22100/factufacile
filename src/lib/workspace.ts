@@ -35,7 +35,7 @@ const companyDefaults = {
 
 export const normalizeCompany = (company: Company): Company => ({ ...companyDefaults, ...company });
 
-export const normalizeAppData = (data: AppData): AppData => ({ ...data, company: normalizeCompany(data.company) });
+export const normalizeAppData = (data: AppData): AppData => ({ ...data, company: normalizeCompany(data.company), pdpEvents: Array.isArray(data.pdpEvents) ? data.pdpEvents : [] });
 
 export const isParamedical = (company: Pick<Company, 'profile'>) => company.profile === 'paramedical';
 

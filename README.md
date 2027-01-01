@@ -8,6 +8,12 @@ Les documents sont téléchargeables en PDF A4. Les paiements partiels sont hist
 
 Les comptes clients, ventes, TVA et banque ainsi que les journaux de ventes et de banque sont paramétrables dans **Paramètres → Facturation**. Les exports FEC, Sage, Cegid et EBP reposent sur des écritures équilibrées et des contrôles bloquants avant téléchargement. Les trames Sage, Cegid et EBP restent à faire valider par un expert-comptable. Consulter le [guide des exports comptables](docs/exports-comptables.md).
 
+## Facturation électronique et PDP
+
+Le socle local de **Conformité → Facturation électronique** contrôle les factures et avoirs émis, produit un XML CII D16B de travail avec un rapport JSON, et conserve des statuts PDP déclarés manuellement par le propriétaire. En mode démo, l’historique reste dans le navigateur ; avec PostgreSQL, il est persisté dans `pdp_events`, sauvegardé et protégé par le rôle owner et le CSRF.
+
+Ces artefacts ne sont **ni une certification EN 16931, ni un Factur-X, ni une transmission PDP**. Les validations XSD/Schematron et les tests avec la PDP restent externes. Le PDF actuel n’est pas un PDF/A-3 avec pièce jointe CII et ne doit pas être présenté comme Factur-X. Consulter le [guide du socle Factur-X / PDP](docs/facturation-electronique.md) pour les contrôles, les limites et le cycle de vie manuel.
+
 ## Relances automatiques
 
 Les préférences de notification sont persistées dans PostgreSQL et réservées au propriétaire. L’interface SMTP propose Gmail, Brevo et des champs libres pour un serveur auto-hébergé ; le mot de passe est chiffré avec AES-256-GCM dans une table séparée, exclue des sauvegardes. Le planificateur optionnel envoie au maximum une relance par facture en retard avec solde impayé, historise chaque tentative et évite les doublons. Il est désactivé par défaut et ne doit être activé qu’après un test explicite vers sa propre adresse. Consulter le [guide des relances automatiques](docs/relances.md).

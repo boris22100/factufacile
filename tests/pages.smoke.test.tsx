@@ -40,10 +40,13 @@ describe('rendu des écrans métier', () => {
 
   it('rend les exports, la conformité et les paramètres', () => {
     const exports = renderToString(<Exports data={demoData} onAddExport={noop} notify={notify} onNavigateCompliance={noop} />);
-    const compliance = renderToString(<Compliance data={demoData} onUpdateCompany={noop} notify={notify} />);
+    const compliance = renderToString(<Compliance data={demoData} onUpdateCompany={noop} canManagePdp pdpPersistent={false} onRecordPdpEvent={async () => { throw new Error('non utilisé'); }} notify={notify} />);
     const settings = renderToString(<Settings data={demoData} theme="light" orientation="horizontal" connection="Démo" onTheme={noop} onOrientation={noop} onSaveCompany={noop} notify={notify} />);
     expect(exports).toContain('Fichier des écritures comptables');
     expect(compliance).toContain('Paramètres PDP');
+    expect(compliance).toContain('Préparation CII locale');
+    expect(compliance).toContain('Cycle de vie PDP manuel');
+    expect(compliance).not.toContain('78%');
     expect(settings).toContain('Informations de l’entreprise');
   });
 

@@ -178,6 +178,18 @@ CREATE TABLE IF NOT EXISTS document_reminders (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS pdp_events (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  document_id text NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+  actor text NOT NULL,
+  status text NOT NULL CHECK (status IN ('prepared', 'transmitted', 'acknowledged', 'rejected', 'received', 'refused', 'cancelled')),
+  provider_reference text NOT NULL DEFAULT '',
+  note text NOT NULL DEFAULT '',
+  occurred_at timestamptz NOT NULL,
+  recorded_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS smtp_settings (
   id text PRIMARY KEY DEFAULT 'default',
   company_id text NOT NULL UNIQUE REFERENCES companies(id) ON DELETE CASCADE,
@@ -297,6 +309,7 @@ CREATE INDEX IF NOT EXISTS documents_party_idx ON documents(party_id);
 CREATE INDEX IF NOT EXISTS document_lines_document_idx ON document_lines(document_id, position);
 CREATE INDEX IF NOT EXISTS document_payments_document_idx ON document_payments(document_id, payment_date);
 CREATE INDEX IF NOT EXISTS document_reminders_attempt_idx ON document_reminders(attempted_at, status);
+CREATE INDEX IF NOT EXISTS pdp_events_document_idx ON pdp_events(company_id, document_id, occurred_at DESC, recorded_at DESC);
 CREATE INDEX IF NOT EXISTS catalog_items_company_idx ON catalog_items(company_id, active, name);
 CREATE INDEX IF NOT EXISTS users_company_email_idx ON users(company_id, email);
 CREATE INDEX IF NOT EXISTS sessions_user_expiry_idx ON sessions(user_id, expires_at);

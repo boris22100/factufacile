@@ -154,6 +154,22 @@ export interface ExportRecord {
   size: string;
 }
 
+export type PdpStatus = 'prepared' | 'transmitted' | 'acknowledged' | 'rejected' | 'received' | 'refused' | 'cancelled';
+
+export interface PdpEventInput {
+  status: PdpStatus;
+  providerReference: string;
+  note: string;
+  occurredAt: string;
+}
+
+export interface PdpEvent extends PdpEventInput {
+  id: string;
+  documentId: string;
+  actor: string;
+  recordedAt: string;
+}
+
 export type CatalogItemKind = 'Produit' | 'Prestation';
 
 export interface CatalogItem {
@@ -205,6 +221,7 @@ export interface AppData {
   documents: BusinessDocument[];
   catalog?: CatalogItem[];
   exports: ExportRecord[];
+  pdpEvents: PdpEvent[];
 }
 
 export interface TabItem {

@@ -6,7 +6,7 @@ En production, `AUTH_REQUIRED` vaut `true` par défaut. Au premier lancement, ou
 
 | Rôle | Permissions |
 | --- | --- |
-| `owner` | Données métier, paramètres, comptes utilisateurs et sauvegardes |
+| `owner` | Données métier, paramètres, déclarations PDP, comptes utilisateurs et sauvegardes |
 | `member` | Consultation et modification des données métier |
 | `readonly` | Consultation uniquement |
 
@@ -47,7 +47,7 @@ En cas de perte du téléphone et de tous les codes, un administrateur de la bas
 
 Le propriétaire ouvre **Paramètres → Journal d’audit** pour consulter les événements avec filtres par action et par période (7, 30, 90 jours ou historique complet), puis pagination par 50 lignes. L’API `GET /api/audit-logs` exige le rôle `owner` et accepte `action`, `entity`, `period`, `limit` (1 à 100) et `offset`. Les membres et comptes readonly reçoivent HTTP 403.
 
-Sont notamment tracés : initialisation du propriétaire, connexions réussies et échecs, déconnexions, activation/désactivation et connexions MFA, utilisation des codes de récupération, création/modification des comptes, configuration et tests SMTP, exports, sauvegardes manuelles, restaurations et modifications métier déjà historisées. L’acteur est enregistré par identifiant utilisateur puis résolu vers son nom et son e-mail ; les anciens acteurs génériques restent libellés `API`, `Propriétaire` ou `Système`.
+Sont notamment tracés : initialisation du propriétaire, connexions réussies et échecs, déconnexions, activation/désactivation et connexions MFA, utilisation des codes de récupération, création/modification des comptes, configuration et tests SMTP, exports, déclarations PDP manuelles, sauvegardes manuelles, restaurations et modifications métier déjà historisées. L’acteur est enregistré par identifiant utilisateur puis résolu vers son nom et son e-mail ; les anciens acteurs génériques restent libellés `API`, `Propriétaire` ou `Système`.
 
 Les mots de passe, jetons, cookies, clés et URL de connexion sont masqués à l’écriture et à la lecture. Les échecs de connexion ne journalisent ni e-mail saisi, ni mot de passe, ni adresse IP. Les détails sont limités en taille et en profondeur. Le journal reste une piste applicative, pas une chaîne de preuve cryptographique : un administrateur de la base peut toujours la modifier.
 
@@ -55,7 +55,7 @@ Les mots de passe, jetons, cookies, clés et URL de connexion sont masqués à l
 
 ## Export PostgreSQL manuel
 
-Dans **Paramètres → Sauvegardes**, le propriétaire peut télécharger un JSON contenant les tables métier : entreprise, préférences de notification et paramètres comptables, contacts, consentements, demandes RGPD, événements, documents, lignes, paiements, historique des relances, catalogue, exports et journaux d’audit.
+Dans **Paramètres → Sauvegardes**, le propriétaire peut télécharger un JSON contenant les tables métier : entreprise, préférences de notification et paramètres comptables, contacts, consentements, demandes RGPD, événements, documents, lignes, paiements, historique des relances, déclarations PDP, catalogue, exports et journaux d’audit.
 
 L’export utilise une transaction `REPEATABLE READ READ ONLY`. Les utilisateurs, hash de mots de passe et sessions ne sont jamais inclus. Le téléchargement manuel est en clair : le chiffrer avant de le conserver ou de le transmettre, dans un emplacement séparé de la base.
 
@@ -114,7 +114,7 @@ Avant toute restauration :
 
 Dans **Paramètres → Sauvegardes**, choisir un fichier JSON manuel ou un fichier `.enc` produit par le service automatisé. Pour un `.enc`, l’application utilise `BACKUP_ENCRYPTION_KEY` pour le déchiffrer en mémoire : aucun JSON en clair temporaire n’est créé. La session propriétaire et le jeton CSRF restent obligatoires.
 
-Le fichier doit provenir de FactuFacile et contenir exactement l’entreprise courante. Les colonnes inconnues, entreprises différentes et références clients/factures absentes sont refusées avant toute suppression. La taille du fichier est limitée à 25 Mo. Les anciennes sauvegardes sans les colonnes de comptes, journaux ou préférences de notification sont acceptées avec les valeurs par défaut documentées dans les guides [Exports comptables](exports-comptables.md) et [Relances](relances.md). Celles sans les tables `document_reminders` ou `smtp_settings` sont restaurées avec un historique de relances vide ou sans configuration SMTP interface. La configuration SMTP non secrète est incluse, mais `smtp_secrets` et son mot de passe chiffré sont exclus. Après toute restauration, la configuration SMTP interface est désactivée jusqu’à un nouveau test et une réactivation explicite par le propriétaire.
+Le fichier doit provenir de FactuFacile et contenir exactement l’entreprise courante. Les colonnes inconnues, entreprises différentes et références clients/factures absentes sont refusées avant toute suppression. La taille du fichier est limitée à 25 Mo. Les anciennes sauvegardes sans les colonnes de comptes, journaux ou préférences de notification sont acceptées avec les valeurs par défaut documentées dans les guides [Exports comptables](exports-comptables.md) et [Relances](relances.md). Celles sans les tables `document_reminders`, `pdp_events` ou `smtp_settings` sont restaurées avec un historique de relances ou PDP vide, ou sans configuration SMTP interface. La configuration SMTP non secrète est incluse, mais `smtp_secrets` et son mot de passe chiffré sont exclus. Après toute restauration, la configuration SMTP interface est désactivée jusqu’à un nouveau test et une réactivation explicite par le propriétaire.
 
 ## Migration
 
@@ -124,11 +124,11 @@ Appliquer le schéma idempotent avant d’utiliser ces fonctions :
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
 ```
 
-Cette commande ajoute notamment `users`, `sessions`, `user_mfa`, `user_mfa_recovery`, `user_mfa_challenges`, les tables métier nécessaires aux sauvegardes, la table `document_reminders` et les colonnes `customer_account`, `sales_account`, `vat_account`, `bank_account`, `sales_journal`, `bank_journal`, `email_notifications` et `automatic_reminders`.
+Cette commande ajoute notamment `users`, `sessions`, `user_mfa`, `user_mfa_recovery`, `user_mfa_challenges`, les tables métier nécessaires aux sauvegardes, les tables `document_reminders` et `pdp_events`, ainsi que les colonnes `customer_account`, `sales_account`, `vat_account`, `bank_account`, `sales_journal`, `bank_journal`, `email_notifications` et `automatic_reminders`.
 
 ## Vérifications PostgreSQL réelles
 
-La CI démarre PostgreSQL 16 jetable et vérifie la migration d’une ancienne base, la double application du schéma, la restauration complète, le rollback SQL, les anciennes sauvegardes, le fichier automatisé chiffré et sa restauration HTTP avec cookie propriétaire et CSRF. Elle contrôle également l’écriture du conteneur non root dans le volume Docker, la déduplication des relances, le refus HTTP 403 des membres et la consultation propriétaire du journal d’audit. Les scénarios vérifient le masquage des secrets, les filtres, les acteurs et la conservation du journal pendant une restauration. Ils couvrent aussi les vecteurs TOTP RFC 6238, l’activation MFA, le défi de connexion, les codes de récupération à usage unique, la désactivation et l’exclusion des secrets MFA des sauvegardes.
+La CI démarre PostgreSQL 16 jetable et vérifie la migration d’une ancienne base, la double application du schéma, la restauration complète, le rollback SQL, les anciennes sauvegardes, le fichier automatisé chiffré et sa restauration HTTP avec cookie propriétaire et CSRF. Elle contrôle également l’écriture du conteneur non root dans le volume Docker, la déduplication des relances, le refus HTTP 403 des membres et la consultation propriétaire du journal d’audit. Les scénarios vérifient le masquage des secrets, les filtres, les acteurs et la conservation du journal pendant une restauration. Ils couvrent aussi les vecteurs TOTP RFC 6238, l’activation MFA, le défi de connexion, les codes de récupération à usage unique, la désactivation et l’exclusion des secrets MFA des sauvegardes. Les déclarations PDP manuelles sont vérifiées avec leur audit et leur restauration ; la route HTTP exige le rôle owner et le CSRF, et refuse les membres sans contacter une PDP. Voir le [guide Factur-X / PDP](facturation-electronique.md).
 
 Pour exécuter les tests d’intégration localement :
 

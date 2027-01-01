@@ -29,6 +29,7 @@ const actionOptions = [
   ['update', 'Modifications entreprise'],
   ['upsert', 'Modifications métier'],
   ['export_download', 'Téléchargements FEC'],
+  ['pdp_status_manual', 'Déclarations PDP manuelles'],
 ];
 
 export default function AuditLogPanel({ connection }: { connection: string }) {
