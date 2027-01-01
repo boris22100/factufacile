@@ -7,6 +7,9 @@ import { Pool } from 'pg';
 import { createBackup, restoreBackup, type BackupPayload } from '../server/backup';
 import { executeBackup } from '../server/backup-job';
 import { readBackupStatus, readEncryptedBackup } from '../server/backup-vault';
+import { runReminderBatch } from '../server/reminder-service';
+import type { SmtpMessage } from '../server/smtp';
+import { formatCurrency } from '../src/lib/utils';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (connectionString) {
@@ -67,8 +70,8 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     await query("INSERT INTO companies (id, name, legal_name, invoice_prefix, regime) VALUES ('default', 'Ancienne structure', 'Ancienne structure SAS', 'FAC-OLD', 'BIC')");
     await applySchema();
     await applySchema();
-    const result = await query("SELECT name, customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal FROM companies WHERE id = 'default'");
-    expect(result.rows).toEqual([{ name: 'Ancienne structure', customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ' }]);
+    const result = await query("SELECT name, customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal, email_notifications, automatic_reminders FROM companies WHERE id = 'default'");
+    expect(result.rows).toEqual([{ name: 'Ancienne structure', customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ', email_notifications: false, automatic_reminders: false }]);
     const count = await query('SELECT COUNT(*)::int AS count FROM companies');
     expect(count.rows[0].count).toBe(1);
   });
@@ -79,6 +82,7 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     await query("INSERT INTO document_payments (id, document_id, amount, payment_date, method, reference) VALUES ('payment-1', 'doc-1', 500, '2026-12-29', 'Virement', 'TR-1')");
     await query("INSERT INTO users (id, company_id, name, email, password_hash, role) VALUES ('user-1', 'default', 'Propriétaire', 'owner@example.test', 'hash-de-test', 'owner')");
     await query("INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at) VALUES ('token-de-test', 'user-1', 'csrf-de-test', '2099-01-01T00:00:00Z')");
+    await query("UPDATE companies SET email_notifications = true, automatic_reminders = true WHERE id = 'default'");
     const backup = await jsonBackup();
     expect(backup.tables.companies).toHaveLength(1);
     expect(backup.tables.document_lines).toHaveLength(2);
@@ -86,7 +90,7 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     expect(backup.tables.users).toBeUndefined();
     expect(backup.tables.sessions).toBeUndefined();
 
-    await query("UPDATE companies SET name = 'Nom modifié' WHERE id = 'default'");
+    await query("UPDATE companies SET name = 'Nom modifié', email_notifications = false, automatic_reminders = false WHERE id = 'default'");
     await query("DELETE FROM documents WHERE id = 'doc-1'");
     await query("DELETE FROM catalog_items WHERE id = 'catalog-1'");
     await query("DELETE FROM parties WHERE id = 'party-2'");
@@ -103,8 +107,8 @@ describeDatabase('intégration PostgreSQL réelle', () => {
       (SELECT COUNT(*)::int FROM users) AS users,
       (SELECT COUNT(*)::int FROM sessions) AS sessions`);
     expect(restored.rows[0]).toEqual({ parties: 2, consents: 2, documents: 1, lines: 2, payments: 1, catalog: 3, users: 1, sessions: 1 });
-    const company = await query("SELECT name, customer_account, sales_journal FROM companies WHERE id = 'default'");
-    expect(company.rows[0]).toEqual({ name: 'Atelier Nova', customer_account: '411000', sales_journal: 'VT' });
+    const company = await query("SELECT name, customer_account, sales_journal, email_notifications, automatic_reminders FROM companies WHERE id = 'default'");
+    expect(company.rows[0]).toEqual({ name: 'Atelier Nova', customer_account: '411000', sales_journal: 'VT', email_notifications: true, automatic_reminders: true });
     const payment = await query("SELECT amount FROM document_payments WHERE id = 'payment-1'");
     expect(Number(payment.rows[0].amount)).toBe(500);
   });
@@ -123,15 +127,81 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     expect(result.rows[0]).toEqual({ documents: 1, lines: 2, restores: 0, name: 'Atelier Nova' });
   });
 
-  it('applique les valeurs par défaut aux anciennes sauvegardes comptables', async () => {
+  it('applique les valeurs par défaut aux anciennes sauvegardes', async () => {
     await applySchema();
     await query(seedSql);
-    await query("UPDATE companies SET customer_account = '411111', sales_account = '707111', vat_account = '445711', bank_account = '512111', sales_journal = 'VE', bank_journal = 'BA' WHERE id = 'default'");
+    await query("UPDATE companies SET customer_account = '411111', sales_account = '707111', vat_account = '445711', bank_account = '512111', sales_journal = 'VE', bank_journal = 'BA', email_notifications = true, automatic_reminders = true WHERE id = 'default'");
     const backup = await jsonBackup();
-    for (const column of ['customer_account', 'sales_account', 'vat_account', 'bank_account', 'sales_journal', 'bank_journal']) delete backup.tables.companies[0][column];
+    for (const column of ['customer_account', 'sales_account', 'vat_account', 'bank_account', 'sales_journal', 'bank_journal', 'email_notifications', 'automatic_reminders']) delete backup.tables.companies[0][column];
+    delete backup.tables.document_reminders;
     await restoreBackup(pool!, backup);
-    const result = await query("SELECT customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal FROM companies WHERE id = 'default'");
-    expect(result.rows[0]).toEqual({ customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ' });
+    const result = await query("SELECT customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal, email_notifications, automatic_reminders FROM companies WHERE id = 'default'");
+    expect(result.rows[0]).toEqual({ customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ', email_notifications: false, automatic_reminders: false });
+  });
+
+  it('envoie une seule relance avec le solde partiel et conserve la déduplication après restauration', async () => {
+    await applySchema();
+    await query(seedSql);
+    await query("UPDATE documents SET due_date = '2026-12-01', status = 'En retard' WHERE id = 'doc-1'");
+    await query("INSERT INTO document_payments (id, document_id, amount, payment_date) VALUES ('payment-1', 'doc-1', 500, '2026-12-15')");
+    const messages: SmtpMessage[] = [];
+    const mailer = { send: async (message: SmtpMessage) => { messages.push(message); return 'message-test-1'; } };
+    const now = new Date('2027-01-01T00:00:00Z');
+    const disabled = await runReminderBatch(pool!, mailer, { now });
+    expect(disabled.disabled).toBe(true);
+    expect(messages).toHaveLength(0);
+    await query("UPDATE companies SET email_notifications = true, automatic_reminders = true WHERE id = 'default'");
+    const first = await runReminderBatch(pool!, mailer, { now });
+    expect(first).toMatchObject({ disabled: false, eligible: 1, sent: 1, failed: 0, alreadySent: 0 });
+    expect(messages).toHaveLength(1);
+    expect(messages[0].text).toContain(formatCurrency(2500, 2));
+    const stored = await query("SELECT status, recipient, message_id FROM document_reminders WHERE document_id = 'doc-1'");
+    expect(stored.rows[0]).toEqual({ status: 'sent', recipient: 'sophie@maisonlambert.fr', message_id: 'message-test-1' });
+    const backup = await jsonBackup();
+    expect(backup.tables.document_reminders).toHaveLength(1);
+    await query("DELETE FROM document_reminders WHERE document_id = 'doc-1'");
+    await restoreBackup(pool!, backup);
+    const second = await runReminderBatch(pool!, mailer, { now: new Date('2027-01-01T00:01:00Z') });
+    expect(second).toMatchObject({ eligible: 1, sent: 0, alreadySent: 1 });
+    expect(messages).toHaveLength(1);
+  });
+
+  it('réessaie un envoi échoué après le délai sans doublon pendant l’attente', async () => {
+    await applySchema();
+    await query(seedSql);
+    await query("UPDATE companies SET email_notifications = true, automatic_reminders = true WHERE id = 'default'");
+    await query("UPDATE documents SET due_date = '2026-12-01', status = 'En retard' WHERE id = 'doc-1'");
+    const now = new Date('2027-01-01T00:00:00Z');
+    const failed = await runReminderBatch(pool!, { send: async () => { throw new Error('SMTP indisponible'); } }, { now });
+    expect(failed).toMatchObject({ eligible: 1, sent: 0, failed: 1 });
+    const messages: SmtpMessage[] = [];
+    const mailer = { send: async (message: SmtpMessage) => { messages.push(message); return 'message-retry'; } };
+    const waiting = await runReminderBatch(pool!, mailer, { now: new Date('2027-01-01T00:01:00Z') });
+    expect(waiting.skipped).toBe(1);
+    expect(messages).toHaveLength(0);
+    const retry = await runReminderBatch(pool!, mailer, { now: new Date('2027-01-01T01:01:00Z') });
+    expect(retry).toMatchObject({ eligible: 1, sent: 1, failed: 0 });
+    expect(messages).toHaveLength(1);
+  });
+
+  it('signale une adresse absente et ne renvoie pas un état sending incertain', async () => {
+    await applySchema();
+    await query(seedSql);
+    await query("UPDATE companies SET email_notifications = true, automatic_reminders = true WHERE id = 'default'");
+    await query("UPDATE documents SET due_date = '2026-12-01', status = 'En retard' WHERE id = 'doc-1'");
+    await query("UPDATE parties SET email = '' WHERE id = 'party-1'");
+    const messages: SmtpMessage[] = [];
+    const mailer = { send: async (message: SmtpMessage) => { messages.push(message); return 'message-test'; } };
+    const now = new Date('2027-01-01T00:00:00Z');
+    const missing = await runReminderBatch(pool!, mailer, { now });
+    expect(missing.skipped).toBe(1);
+    expect(messages).toHaveLength(0);
+    await query("UPDATE document_reminders SET status = 'sending' WHERE document_id = 'doc-1'");
+    const uncertain = await runReminderBatch(pool!, mailer, { now: new Date('2027-01-01T02:00:00Z') });
+    expect(uncertain.skipped).toBe(1);
+    expect(messages).toHaveLength(0);
+    const status = await query("SELECT status FROM document_reminders WHERE document_id = 'doc-1'");
+    expect(status.rows[0].status).toBe('sending');
   });
 
   it('produit une sauvegarde automatisée chiffrée et restaurable', async () => {

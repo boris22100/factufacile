@@ -28,6 +28,8 @@ export const demoData: AppData = {
     bankAccount: '512000',
     salesJournal: 'VT',
     bankJournal: 'BQ',
+    emailNotifications: false,
+    automaticReminders: false,
     latePenalty: '3 fois le taux d’intérêt légal',
     pdp: 'Non configurée',
   },

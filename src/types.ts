@@ -37,6 +37,8 @@ export interface Company {
   bankAccount: string;
   salesJournal: string;
   bankJournal: string;
+  emailNotifications: boolean;
+  automaticReminders: boolean;
   latePenalty: string;
   pdp: string;
 }

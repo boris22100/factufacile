@@ -2,11 +2,15 @@
 
 Prototype de facturation et de CRM pour indépendants, PME et professionnels du paramédical, inspiré d’ERPNext. Un assistant initial paramètre l’activité et la facturation, avec des fiches clients, patients et fournisseurs distinctes.
 
-Les documents sont téléchargeables en PDF A4. Les paiements partiels sont historisés, le solde et les retards sont calculés automatiquement, et une relance peut être préparée dans la messagerie pour les factures en retard. Le catalogue centralise les produits et prestations réutilisables avec leur prix HT et leur TVA.
+Les documents sont téléchargeables en PDF A4. Les paiements partiels sont historisés, le solde et les retards sont calculés automatiquement. Une relance peut être préparée dans la messagerie ou envoyée par le planificateur SMTP optionnel, désactivé par défaut. Le catalogue centralise les produits et prestations réutilisables avec leur prix HT et leur TVA.
 
 ## Exports comptables
 
 Les comptes clients, ventes, TVA et banque ainsi que les journaux de ventes et de banque sont paramétrables dans **Paramètres → Facturation**. Les exports FEC, Sage, Cegid et EBP reposent sur des écritures équilibrées et des contrôles bloquants avant téléchargement. Les trames Sage, Cegid et EBP restent à faire valider par un expert-comptable. Consulter le [guide des exports comptables](docs/exports-comptables.md).
+
+## Relances automatiques
+
+Les préférences de notification sont persistées dans PostgreSQL et réservées au propriétaire. Le planificateur SMTP optionnel envoie au maximum une relance par facture en retard avec solde impayé, historise chaque tentative et évite les doublons. Il est désactivé par défaut et ne doit être activé qu’après validation du fournisseur, des destinataires et du contenu. Consulter le [guide des relances automatiques](docs/relances.md).
 
 ## Comptes et sauvegardes
 
@@ -57,4 +61,4 @@ npm run build
 npm audit
 ```
 
-La CI exécute aussi `npm run test:postgres` sur un PostgreSQL 16 jetable : migration, restauration, rollback, chiffrement et restauration HTTP des sauvegardes automatisées.
+La CI exécute aussi `npm run test:postgres` sur un PostgreSQL 16 jetable : migration, restauration, rollback, chiffrement et restauration HTTP des sauvegardes automatisées. Les tests SMTP utilisent uniquement une boucle locale et les tests de relances un `mailer` factice : aucun e-mail réel n’est envoyé.

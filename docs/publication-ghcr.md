@@ -65,7 +65,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Le Compose ne reconstruit pas l’image. Il utilise celle qui vient d’être tirée et attend une base PostgreSQL externe. Il démarre aussi le service `backup`, sans port exposé, qui écrit des fichiers AES-256-GCM dans le volume `factufacile-backups`. Vérifier que `app` et `backup` sont sains avec `docker compose ps`. La clé, le statut, la rétention et la restauration sont détaillés dans le [guide Comptes et sauvegardes](auth-backup.md).
+Le Compose ne reconstruit pas l’image. Il utilise celle qui vient d’être tirée et attend une base PostgreSQL externe. Il démarre aussi le service `backup`, sans port exposé, qui écrit des fichiers AES-256-GCM dans le volume `factufacile-backups`. Vérifier que `app` et `backup` sont sains avec `docker compose ps`. La clé, le statut, la rétention et la restauration sont détaillés dans le [guide Comptes et sauvegardes](auth-backup.md). Les relances SMTP sont désactivées par défaut ; leur configuration et leur activation progressive sont décrites dans le [guide des relances](relances.md).
 
 ## 5. Initialiser la base externe
 

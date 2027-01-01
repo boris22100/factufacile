@@ -140,7 +140,7 @@ jobs:
           node -e "const fs=require('fs');const dir='/tmp/factufacile-backup-job';const status=JSON.parse(fs.readFileSync(dir+'/status.json','utf8'));if(!status.lastSuccess||status.lastError||!status.file)process.exit(1);const raw=fs.readFileSync(dir+'/'+status.file,'utf8');if(raw.includes('Atelier Nova'))process.exit(1)"
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/factufacile_test
-      - name: Test encrypted restore API
+      - name: Test encrypted restore API and reminder permissions
         run: |
           rm -f /tmp/factufacile-auth-cookies /tmp/factufacile-auth-setup.json /tmp/factufacile-restore-result.json /tmp/factufacile-restore-app.log
           DATABASE_URL="$TEST_DATABASE_URL" AUTH_REQUIRED=true ALLOW_DEMO_MODE=false BACKUP_ENCRYPTION_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= FACTUFACILE_HOST=127.0.0.1 FACTUFACILE_PORT=3107 NODE_ENV=test node --import tsx server/index.ts >/tmp/factufacile-restore-app.log 2>&1 &
@@ -167,5 +167,18 @@ jobs:
           backup_file=$(jq --exit-status --raw-output '.file' /tmp/factufacile-backup-job/status.json)
           curl --fail --silent --cookie /tmp/factufacile-auth-cookies -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data-binary "@/tmp/factufacile-backup-job/$backup_file" http://127.0.0.1:3107/api/backup/restore >/tmp/factufacile-restore-result.json
           jq --exit-status '.restored.companies == 1 and .restored.documents == 1 and .restored.document_lines == 2' /tmp/factufacile-restore-result.json >/dev/null
+          curl --fail --silent --cookie /tmp/factufacile-auth-cookies http://127.0.0.1:3107/api/bootstrap >/tmp/factufacile-reminder-bootstrap.json
+          jq '{company: (.company + {setupCompleted: true}), keepDemoData: true}' /tmp/factufacile-reminder-bootstrap.json >/tmp/factufacile-company-setup.json
+          curl --fail --silent --cookie /tmp/factufacile-auth-cookies -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data-binary @/tmp/factufacile-company-setup.json http://127.0.0.1:3107/api/setup >/dev/null
+          jq '.company + {automaticReminders: true}' /tmp/factufacile-reminder-bootstrap.json >/tmp/factufacile-member-company.json
+          curl --fail --silent --cookie /tmp/factufacile-auth-cookies -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data '{"name":"Membre Test","email":"member@example.test","password":"MemberTest!2027","role":"member"}' http://127.0.0.1:3107/api/users >/dev/null
+          curl --fail --silent --cookie-jar /tmp/factufacile-member-cookies -H 'Content-Type: application/json' --data '{"email":"member@example.test","password":"MemberTest!2027"}' http://127.0.0.1:3107/api/auth/login >/tmp/factufacile-member-login.json
+          member_csrf=$(jq --exit-status --raw-output '.csrfToken' /tmp/factufacile-member-login.json)
+          member_status=$(curl --silent --output /tmp/factufacile-member-result.json --write-out '%{http_code}' --cookie /tmp/factufacile-member-cookies -X PUT -H "X-CSRF-Token: $member_csrf" -H 'Content-Type: application/json' --data-binary @/tmp/factufacile-member-company.json http://127.0.0.1:3107/api/company)
+          test "$member_status" = 403
+          jq --exit-status '.error == "Seul le propriétaire peut modifier les préférences de relance."' /tmp/factufacile-member-result.json >/dev/null
+          curl --fail --silent --cookie /tmp/factufacile-auth-cookies -X PUT -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data-binary @/tmp/factufacile-member-company.json http://127.0.0.1:3107/api/company >/tmp/factufacile-owner-company.json
+          jq --exit-status '.automaticReminders == true' /tmp/factufacile-owner-company.json >/dev/null
+          curl --fail --silent --cookie /tmp/factufacile-auth-cookies http://127.0.0.1:3107/api/reminders/status | jq --exit-status '.enabled == false' >/dev/null
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/factufacile_test

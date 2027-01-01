@@ -29,6 +29,8 @@ const companyDefaults = {
   bankAccount: '512000',
   salesJournal: 'VT',
   bankJournal: 'BQ',
+  emailNotifications: false,
+  automaticReminders: false,
 } satisfies Partial<Company>;
 
 export const normalizeCompany = (company: Company): Company => ({ ...companyDefaults, ...company });
@@ -67,5 +69,6 @@ export const companySetupError = (company: Company) => {
   if (isParamedical(company) && !company.profession?.trim()) return 'Renseignez votre profession ou spécialité.';
   if (!company.invoicePrefix?.trim()) return 'Renseignez le préfixe des factures.';
   if (!Number.isInteger(company.retentionYears) || company.retentionYears < 1 || company.retentionYears > 50) return 'La durée de conservation doit être comprise entre 1 et 50 ans.';
+  if (typeof company.emailNotifications !== 'boolean' || typeof company.automaticReminders !== 'boolean') return 'Les préférences de notification doivent être des valeurs booléennes.';
   return accountingSettingsError(company);
 };

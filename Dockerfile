@@ -32,6 +32,7 @@ COPY src/types.ts ./src/types.ts
 COPY src/lib/utils.ts ./src/lib/utils.ts
 COPY src/lib/workspace.ts ./src/lib/workspace.ts
 COPY src/lib/accounting.ts ./src/lib/accounting.ts
+COPY src/lib/reminder-content.ts ./src/lib/reminder-content.ts
 USER node
 EXPOSE 3001
 CMD ["node", "--import", "tsx", "server/index.ts"]

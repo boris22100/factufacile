@@ -1,0 +1,67 @@
+import type { Pool } from 'pg';
+import { runReminderBatch, type ReminderBatchResult } from './reminder-service';
+import { sendSmtpMail, smtpConfigFromEnv, type SmtpConfig } from './smtp';
+
+export interface ReminderStatus {
+  enabled: boolean;
+  running: boolean;
+  lastRun: string | null;
+  lastSuccess: string | null;
+  lastError: string | null;
+  lastResult: ReminderBatchResult | null;
+}
+
+const errorMessage = (error: unknown, secrets: string[]) => {
+  let message = error instanceof Error ? error.message : String(error);
+  for (const secret of secrets.filter(Boolean)) message = message.split(secret).join('[masqué]');
+  return message.slice(0, 500);
+};
+
+export const createReminderScheduler = (pool: Pool) => {
+  const secrets = [process.env.DATABASE_URL ?? '', process.env.SMTP_PASSWORD ?? ''];
+  const requested = process.env.REMINDER_SCHEDULER === 'true';
+  const status: ReminderStatus = { enabled: false, running: false, lastRun: null, lastSuccess: null, lastError: null, lastResult: null };
+  let config: SmtpConfig | null = null;
+  let intervalMinutes = 60;
+  let retryMinutes = 60;
+  if (requested) {
+    try {
+      config = smtpConfigFromEnv();
+      intervalMinutes = Number(process.env.REMINDER_INTERVAL_MINUTES ?? 60);
+      retryMinutes = Number(process.env.REMINDER_RETRY_MINUTES ?? 60);
+      if (!Number.isFinite(intervalMinutes) || intervalMinutes < 5 || intervalMinutes > 10080) throw new Error('REMINDER_INTERVAL_MINUTES doit être compris entre 5 et 10080.');
+      if (!Number.isFinite(retryMinutes) || retryMinutes < 5 || retryMinutes > 10080) throw new Error('REMINDER_RETRY_MINUTES doit être compris entre 5 et 10080.');
+      status.enabled = true;
+    } catch (error) {
+      status.lastError = errorMessage(error, secrets);
+    }
+  }
+  let timer: NodeJS.Timeout | undefined;
+  const runOnce = async () => {
+    if (!status.enabled || status.running || !config) return;
+    status.running = true;
+    status.lastRun = new Date().toISOString();
+    try {
+      const result = await runReminderBatch(pool, { send: (message) => sendSmtpMail(config!, message) }, { retryMinutes, secrets });
+      status.lastResult = result;
+      status.lastSuccess = new Date().toISOString();
+      status.lastError = result.failed > 0 ? `${result.failed} envoi(s) en échec dans document_reminders.` : null;
+    } catch (error) {
+      status.lastError = errorMessage(error, secrets);
+    } finally {
+      status.running = false;
+    }
+  };
+  const start = () => {
+    if (!status.enabled || timer) return;
+    void runOnce();
+    timer = setInterval(runOnce, intervalMinutes * 60000);
+    timer.unref();
+  };
+  const stop = () => {
+    if (timer) clearInterval(timer);
+    timer = undefined;
+  };
+  const getStatus = (): ReminderStatus => ({ ...status, lastResult: status.lastResult ? { ...status.lastResult } : null });
+  return { start, stop, runOnce, getStatus };
+};
