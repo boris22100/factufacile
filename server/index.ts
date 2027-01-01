@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { demoData } from '../src/data';
 import { AuthService } from './auth';
 import { backupValidationError, createBackup, restoreBackup, type BackupPayload } from './backup';
+import { decryptBackup, readBackupKey } from './backup-vault';
 import { documentTotals } from '../src/lib/utils';
 import { accountingExportError, documentsToFec } from '../src/lib/accounting';
 import { canUsePartyKind, companySetupError, normalizeCompany } from '../src/lib/workspace';
@@ -37,7 +38,13 @@ app.get('/api/backup', auth.requireOwner, async (_req, res, next) => {
 app.post('/api/backup/restore', auth.requireOwner, express.json({ limit: '25mb' }), async (req, res, next) => {
   try {
     if (!pool || !await useDatabase()) { res.status(503).json({ error: 'Restauration PostgreSQL indisponible.' }); return; }
-    const payload = req.body as BackupPayload;
+    const body = req.body as { format?: string };
+    let payload: BackupPayload;
+    if (body?.format === 'factufacile-backup-encrypted') {
+      if (!process.env.BACKUP_ENCRYPTION_KEY) { res.status(503).json({ error: 'Restauration chiffrée non configurée.' }); return; }
+      try { payload = decryptBackup(JSON.stringify(body), readBackupKey(process.env.BACKUP_ENCRYPTION_KEY)); }
+      catch { res.status(400).json({ error: 'Sauvegarde chiffrée invalide ou clé incorrecte.' }); return; }
+    } else payload = body as BackupPayload;
     const validationError = backupValidationError(payload);
     if (validationError) { res.status(400).json({ error: validationError }); return; }
     res.json({ restored: await restoreBackup(pool, payload) });

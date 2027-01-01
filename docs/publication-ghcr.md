@@ -50,7 +50,12 @@ Dans `.env`, renseigner au minimum :
 FACTUFACILE_IMAGE=ghcr.io/boris22100/factufacile:latest
 ALLOW_DEMO_MODE=false
 DATABASE_URL=postgresql://USER:PASSWORD@DB_HOST:5432/DB_NAME?sslmode=require
+BACKUP_ENCRYPTION_KEY=coller-ici-une-cle-base64-de-32-octets
+BACKUP_INTERVAL_HOURS=24
+BACKUP_RETENTION_DAYS=30
 ```
+
+Générer la clé avec `openssl rand -base64 32` puis la copier dans `.env`, sans la committer ni la journaliser. Sur une installation existante, ajouter cette variable avant de recréer les conteneurs : elle est requise par l’application pour restaurer les fichiers `.enc` et par le service de sauvegarde.
 
 Après `docker login`, lancer :
 
@@ -60,7 +65,7 @@ docker compose up -d
 docker compose ps
 ```
 
-Le Compose ne reconstruit pas l’image. Il utilise celle qui vient d’être tirée et attend une base PostgreSQL externe.
+Le Compose ne reconstruit pas l’image. Il utilise celle qui vient d’être tirée et attend une base PostgreSQL externe. Il démarre aussi le service `backup`, sans port exposé, qui écrit des fichiers AES-256-GCM dans le volume `factufacile-backups`. Vérifier que `app` et `backup` sont sains avec `docker compose ps`. La clé, le statut, la rétention et la restauration sont détaillés dans le [guide Comptes et sauvegardes](auth-backup.md).
 
 ## 5. Initialiser la base externe
 
@@ -104,6 +109,10 @@ Aucune image n’est poussée si les dépendances ou l’image présentent une v
 ### Healthcheck 503 ou `database: unavailable`
 
 La base externe est injoignable ou son initialisation est incomplète. Vérifier `DATABASE_URL`, le SSL, les règles réseau, puis appliquer le schéma et le seed. Le mode démo est volontairement désactivé : l’application ne bascule pas silencieusement en mémoire.
+
+### Le service `backup` est `unhealthy`
+
+Contrôler `docker compose logs backup` et `docker compose exec backup cat /backups/status.json`. Vérifier `DATABASE_URL`, la clé base64 de 32 octets, les permissions du volume et la place disque. Le healthcheck échoue aussi si le dernier succès dépasse l’intervalle configuré, avec cinq minutes de tolérance. Ne pas supprimer le volume pour faire disparaître l’alerte.
 
 ### Visibilité inattendue
 

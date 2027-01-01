@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { createBackup, restoreBackup, type BackupPayload } from '../server/backup';
+import { executeBackup } from '../server/backup-job';
+import { readBackupStatus, readEncryptedBackup } from '../server/backup-vault';
 
 const connectionString = process.env.TEST_DATABASE_URL;
 if (connectionString) {
@@ -127,5 +132,25 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     await restoreBackup(pool!, backup);
     const result = await query("SELECT customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal FROM companies WHERE id = 'default'");
     expect(result.rows[0]).toEqual({ customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ' });
+  });
+
+  it('produit une sauvegarde automatisée chiffrée et restaurable', async () => {
+    await applySchema();
+    await query(seedSql);
+    const directory = await mkdtemp(join(tmpdir(), 'factufacile-postgres-backup-'));
+    try {
+      const key = Buffer.alloc(32, 7);
+      const metadata = await executeBackup(pool!, { directory, key, retentionDays: 30, now: new Date('2027-01-02T03:04:05.006Z') });
+      const raw = await readFile(join(directory, metadata.file), 'utf8');
+      expect(raw).not.toContain('Atelier Nova');
+      expect(await readBackupStatus(directory)).toMatchObject({ lastError: null, file: metadata.file, sha256: metadata.sha256, size: metadata.size });
+      const payload = await readEncryptedBackup(directory, metadata.file, key);
+      await query("DELETE FROM documents WHERE id = 'doc-1'");
+      await restoreBackup(pool!, payload);
+      const result = await query("SELECT (SELECT COUNT(*)::int FROM documents) AS documents, (SELECT COUNT(*)::int FROM document_lines) AS lines");
+      expect(result.rows[0]).toEqual({ documents: 1, lines: 2 });
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });
