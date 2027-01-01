@@ -6,12 +6,13 @@ import { join } from 'node:path';
 import { demoData } from '../src/data';
 import { AuthService, type AuthRequest } from './auth';
 import { createReminderScheduler } from './reminder-scheduler';
+import { deleteSmtpSettings, getSmtpSettings, saveSmtpSettings, SmtpSettingsError, testSmtpSettings } from './smtp-settings';
 import { backupValidationError, createBackup, restoreBackup, type BackupPayload } from './backup';
 import { decryptBackup, readBackupKey } from './backup-vault';
 import { documentTotals } from '../src/lib/utils';
 import { accountingExportError, documentsToFec } from '../src/lib/accounting';
 import { canUsePartyKind, companySetupError, normalizeCompany } from '../src/lib/workspace';
-import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentLine, DocumentPayment, ExportRecord, Party } from '../src/types';
+import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentLine, DocumentPayment, ExportRecord, Party, SmtpSettingsInput } from '../src/types';
 
 const app = express();
 if (process.env.TRUST_PROXY === 'true') app.set('trust proxy', 1);
@@ -269,6 +270,26 @@ app.get('/api/reminders/status', auth.requireOwner, (_req, res) => {
   res.json(reminderScheduler?.getStatus() ?? { enabled: false, running: false, lastRun: null, lastSuccess: null, lastError: null, lastResult: null });
 });
 
+const requireSmtpPool = () => {
+  if (!pool) throw new SmtpSettingsError(503, 'PostgreSQL est requis pour la configuration SMTP.');
+  return pool;
+};
+
+app.get('/api/smtp-settings', auth.requireOwner, route(async (_req, res) => {
+  res.json(await getSmtpSettings(requireSmtpPool(), (await getData()).company));
+}));
+app.put('/api/smtp-settings', auth.requireOwner, route(async (req, res) => {
+  res.json(await saveSmtpSettings(requireSmtpPool(), (await getData()).company, req.body as SmtpSettingsInput));
+}));
+app.delete('/api/smtp-settings', auth.requireOwner, route(async (_req, res) => {
+  await deleteSmtpSettings(requireSmtpPool());
+  res.status(204).end();
+}));
+app.post('/api/smtp-settings/test', auth.requireOwner, route(async (req, res) => {
+  const body = req.body as { to?: string };
+  res.json(await testSmtpSettings(requireSmtpPool(), (await getData()).company, String(body?.to ?? '')));
+}));
+
 app.get('/api/health', route(async (_req, res) => {
   const available = await databaseAvailable();
   if (!available && !demoModeAllowed) {
@@ -446,6 +467,7 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 app.use((error: Error & { type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof SmtpSettingsError) { res.status(error.status).json({ error: error.message }); return; }
   if (error.type === 'entity.parse.failed') { res.status(400).json({ error: 'JSON invalide.' }); return; }
   if (error.type === 'entity.too.large') { res.status(413).json({ error: 'Corps de requête trop volumineux.' }); return; }
   res.status(500).json({ error: 'Erreur interne du serveur' });

@@ -10,7 +10,7 @@ Les comptes clients, ventes, TVA et banque ainsi que les journaux de ventes et d
 
 ## Relances automatiques
 
-Les préférences de notification sont persistées dans PostgreSQL et réservées au propriétaire. Le planificateur SMTP optionnel envoie au maximum une relance par facture en retard avec solde impayé, historise chaque tentative et évite les doublons. Il est désactivé par défaut et ne doit être activé qu’après validation du fournisseur, des destinataires et du contenu. Consulter le [guide des relances automatiques](docs/relances.md).
+Les préférences de notification sont persistées dans PostgreSQL et réservées au propriétaire. L’interface SMTP propose Gmail, Brevo et des champs libres pour un serveur auto-hébergé ; le mot de passe est chiffré avec AES-256-GCM dans une table séparée, exclue des sauvegardes. Le planificateur optionnel envoie au maximum une relance par facture en retard avec solde impayé, historise chaque tentative et évite les doublons. Il est désactivé par défaut et ne doit être activé qu’après un test explicite vers sa propre adresse. Consulter le [guide des relances automatiques](docs/relances.md).
 
 ## Comptes et sauvegardes
 

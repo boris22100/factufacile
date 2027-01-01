@@ -140,10 +140,10 @@ jobs:
           node -e "const fs=require('fs');const dir='/tmp/factufacile-backup-job';const status=JSON.parse(fs.readFileSync(dir+'/status.json','utf8'));if(!status.lastSuccess||status.lastError||!status.file)process.exit(1);const raw=fs.readFileSync(dir+'/'+status.file,'utf8');if(raw.includes('Atelier Nova'))process.exit(1)"
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/factufacile_test
-      - name: Test encrypted restore API and reminder permissions
+      - name: Test encrypted restore API, reminder and SMTP permissions
         run: |
           rm -f /tmp/factufacile-auth-cookies /tmp/factufacile-auth-setup.json /tmp/factufacile-restore-result.json /tmp/factufacile-restore-app.log
-          DATABASE_URL="$TEST_DATABASE_URL" AUTH_REQUIRED=true ALLOW_DEMO_MODE=false BACKUP_ENCRYPTION_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= FACTUFACILE_HOST=127.0.0.1 FACTUFACILE_PORT=3107 NODE_ENV=test node --import tsx server/index.ts >/tmp/factufacile-restore-app.log 2>&1 &
+          DATABASE_URL="$TEST_DATABASE_URL" AUTH_REQUIRED=true ALLOW_DEMO_MODE=false BACKUP_ENCRYPTION_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= SMTP_CREDENTIALS_KEY=ExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExM= FACTUFACILE_HOST=127.0.0.1 FACTUFACILE_PORT=3107 NODE_ENV=test node --import tsx server/index.ts >/tmp/factufacile-restore-app.log 2>&1 &
           pid=$!
           cleanup() {
             kill "$pid" 2>/dev/null || true
@@ -174,11 +174,21 @@ jobs:
           curl --fail --silent --cookie /tmp/factufacile-auth-cookies -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data '{"name":"Membre Test","email":"member@example.test","password":"MemberTest!2027","role":"member"}' http://127.0.0.1:3107/api/users >/dev/null
           curl --fail --silent --cookie-jar /tmp/factufacile-member-cookies -H 'Content-Type: application/json' --data '{"email":"member@example.test","password":"MemberTest!2027"}' http://127.0.0.1:3107/api/auth/login >/tmp/factufacile-member-login.json
           member_csrf=$(jq --exit-status --raw-output '.csrfToken' /tmp/factufacile-member-login.json)
+          member_smtp_status=$(curl --silent --output /tmp/factufacile-member-smtp.json --write-out '%{http_code}' --cookie /tmp/factufacile-member-cookies http://127.0.0.1:3107/api/smtp-settings)
+          test "$member_smtp_status" = 403
           member_status=$(curl --silent --output /tmp/factufacile-member-result.json --write-out '%{http_code}' --cookie /tmp/factufacile-member-cookies -X PUT -H "X-CSRF-Token: $member_csrf" -H 'Content-Type: application/json' --data-binary @/tmp/factufacile-member-company.json http://127.0.0.1:3107/api/company)
           test "$member_status" = 403
           jq --exit-status '.error == "Seul le propriétaire peut modifier les préférences de relance."' /tmp/factufacile-member-result.json >/dev/null
           curl --fail --silent --cookie /tmp/factufacile-auth-cookies -X PUT -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data-binary @/tmp/factufacile-member-company.json http://127.0.0.1:3107/api/company >/tmp/factufacile-owner-company.json
           jq --exit-status '.automaticReminders == true' /tmp/factufacile-owner-company.json >/dev/null
+          cat >/tmp/factufacile-smtp-settings.json <<'JSON'
+          {"provider":"custom","host":"127.0.0.1","port":2525,"secure":false,"startTls":false,"username":"smtp-user","fromAddress":"owner@example.test","fromName":"Test SMTP","heloName":"localhost","timeoutMs":5000,"enabled":false,"password":"SmtpTest!2027"}
+          JSON
+          curl --fail --silent --cookie /tmp/factufacile-auth-cookies -X PUT -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data-binary @/tmp/factufacile-smtp-settings.json http://127.0.0.1:3107/api/smtp-settings >/tmp/factufacile-smtp-result.json
+          jq --exit-status '.hasPassword == true and .enabled == false and (has("password") | not) and (has("ciphertext") | not)' /tmp/factufacile-smtp-result.json >/dev/null
+          curl --fail --silent --cookie /tmp/factufacile-auth-cookies http://127.0.0.1:3107/api/smtp-settings | jq --exit-status '.hasPassword == true and (has("password") | not) and (has("ciphertext") | not)' >/dev/null
+          member_smtp_write=$(curl --silent --output /tmp/factufacile-member-smtp-write.json --write-out '%{http_code}' --cookie /tmp/factufacile-member-cookies -X PUT -H "X-CSRF-Token: $member_csrf" -H 'Content-Type: application/json' --data-binary @/tmp/factufacile-smtp-settings.json http://127.0.0.1:3107/api/smtp-settings)
+          test "$member_smtp_write" = 403
           curl --fail --silent --cookie /tmp/factufacile-auth-cookies http://127.0.0.1:3107/api/reminders/status | jq --exit-status '.enabled == false' >/dev/null
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/factufacile_test

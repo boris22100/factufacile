@@ -8,7 +8,10 @@ import { createBackup, restoreBackup, type BackupPayload } from '../server/backu
 import { executeBackup } from '../server/backup-job';
 import { readBackupStatus, readEncryptedBackup } from '../server/backup-vault';
 import { runReminderBatch } from '../server/reminder-service';
+import { deleteSmtpSettings, loadSmtpRuntimeConfig, saveSmtpSettings, testSmtpSettings } from '../server/smtp-settings';
 import type { SmtpMessage } from '../server/smtp';
+import { demoData } from '../src/data';
+import { startFakeSmtpServer } from './helpers/fake-smtp-server';
 import { formatCurrency } from '../src/lib/utils';
 
 const connectionString = process.env.TEST_DATABASE_URL;
@@ -134,6 +137,7 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     const backup = await jsonBackup();
     for (const column of ['customer_account', 'sales_account', 'vat_account', 'bank_account', 'sales_journal', 'bank_journal', 'email_notifications', 'automatic_reminders']) delete backup.tables.companies[0][column];
     delete backup.tables.document_reminders;
+    delete backup.tables.smtp_settings;
     await restoreBackup(pool!, backup);
     const result = await query("SELECT customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal, email_notifications, automatic_reminders FROM companies WHERE id = 'default'");
     expect(result.rows[0]).toEqual({ customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ', email_notifications: false, automatic_reminders: false });
@@ -202,6 +206,55 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     expect(messages).toHaveLength(0);
     const status = await query("SELECT status FROM document_reminders WHERE document_id = 'doc-1'");
     expect(status.rows[0].status).toBe('sending');
+  });
+
+  it('chiffre le secret SMTP hors sauvegarde et désactive les envois après restauration', async () => {
+    await applySchema();
+    await query(seedSql);
+    const previousKey = process.env.SMTP_CREDENTIALS_KEY;
+    process.env.SMTP_CREDENTIALS_KEY = Buffer.alloc(32, 19).toString('base64');
+    const server = await startFakeSmtpServer('plain');
+    const input = { provider: 'custom' as const, host: '127.0.0.1', port: server.port, secure: false, startTls: false, username: 'smtp-user', fromAddress: 'sender@example.test', fromName: 'Test SMTP', heloName: 'localhost', timeoutMs: 5000, enabled: true, password: 'secret-smtp-integration' };
+    try {
+      const saved = await saveSmtpSettings(pool!, demoData.company, input);
+      expect(saved).toMatchObject({ hasPassword: true, enabled: true, host: '127.0.0.1' });
+      expect(JSON.stringify(saved)).not.toContain(input.password);
+      const secret = await query('SELECT ciphertext, iv, tag FROM smtp_secrets WHERE company_id = $1', ['default']);
+      expect(secret.rows).toHaveLength(1);
+      expect(JSON.stringify(secret.rows[0])).not.toContain(input.password);
+      const backup = await jsonBackup();
+      expect(backup.tables.smtp_settings).toHaveLength(1);
+      expect(backup.tables.smtp_secrets).toBeUndefined();
+      expect(JSON.stringify(backup)).not.toContain(input.password);
+      expect(JSON.stringify(backup)).not.toContain(secret.rows[0].ciphertext);
+      const loaded = await loadSmtpRuntimeConfig(pool!);
+      expect(loaded.config).toMatchObject({ host: '127.0.0.1', user: 'smtp-user', password: input.password });
+      await expect(saveSmtpSettings(pool!, demoData.company, { ...input, provider: 'brevo', password: '' })).rejects.toThrow(/Saisissez le mot de passe SMTP/);
+      expect((await loadSmtpRuntimeConfig(pool!)).config).toMatchObject({ host: '127.0.0.1', user: 'smtp-user', password: input.password });
+      const tested = await testSmtpSettings(pool!, demoData.company, 'owner@example.test');
+      expect(tested.sent).toBe(true);
+      expect(server.messages).toHaveLength(1);
+      expect(server.commands).toContain('RCPT TO:<owner@example.test>');
+      expect(server.messages[0]).toContain('aucune donnée client ou facture');
+      expect(server.messages[0]).not.toContain('FAC-');
+
+      await restoreBackup(pool!, backup);
+      const restored = await query('SELECT enabled FROM smtp_settings WHERE company_id = $1', ['default']);
+      expect(restored.rows[0].enabled).toBe(false);
+      expect((await query('SELECT COUNT(*)::int AS count FROM smtp_secrets')).rows[0].count).toBe(1);
+      expect((await loadSmtpRuntimeConfig(pool!)).config).toBeNull();
+
+      const reenabled = await saveSmtpSettings(pool!, demoData.company, { ...input, password: '' });
+      expect(reenabled.hasPassword).toBe(true);
+      expect((await loadSmtpRuntimeConfig(pool!)).config?.password).toBe(input.password);
+      await deleteSmtpSettings(pool!);
+      expect((await query('SELECT COUNT(*)::int AS count FROM smtp_settings')).rows[0].count).toBe(0);
+      expect((await query('SELECT COUNT(*)::int AS count FROM smtp_secrets')).rows[0].count).toBe(0);
+    } finally {
+      await server.close();
+      if (previousKey === undefined) delete process.env.SMTP_CREDENTIALS_KEY;
+      else process.env.SMTP_CREDENTIALS_KEY = previousKey;
+    }
   });
 
   it('produit une sauvegarde automatisée chiffrée et restaurable', async () => {
