@@ -241,6 +241,33 @@ CREATE TABLE IF NOT EXISTS sessions (
   last_seen timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS user_mfa (
+  user_id text PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  ciphertext text NOT NULL,
+  iv text NOT NULL,
+  tag text NOT NULL,
+  enabled boolean NOT NULL DEFAULT false,
+  confirmed_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS user_mfa_recovery (
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  code_hash text NOT NULL,
+  used_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (user_id, code_hash)
+);
+
+CREATE TABLE IF NOT EXISTS user_mfa_challenges (
+  token_hash text PRIMARY KEY,
+  user_id text NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+  expires_at timestamptz NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS exports (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -273,6 +300,8 @@ CREATE INDEX IF NOT EXISTS document_reminders_attempt_idx ON document_reminders(
 CREATE INDEX IF NOT EXISTS catalog_items_company_idx ON catalog_items(company_id, active, name);
 CREATE INDEX IF NOT EXISTS users_company_email_idx ON users(company_id, email);
 CREATE INDEX IF NOT EXISTS sessions_user_expiry_idx ON sessions(user_id, expires_at);
+CREATE INDEX IF NOT EXISTS user_mfa_recovery_user_idx ON user_mfa_recovery(user_id, used_at);
+CREATE INDEX IF NOT EXISTS user_mfa_challenges_user_expiry_idx ON user_mfa_challenges(user_id, expires_at);
 CREATE INDEX IF NOT EXISTS audit_logs_entity_idx ON audit_logs(company_id, entity_type, entity_id, created_at DESC);
 CREATE INDEX IF NOT EXISTS audit_logs_created_idx ON audit_logs(company_id, created_at DESC, id);
 CREATE INDEX IF NOT EXISTS audit_logs_action_idx ON audit_logs(company_id, action, created_at DESC);
@@ -302,3 +331,5 @@ DROP TRIGGER IF EXISTS catalog_items_touch ON catalog_items;
 CREATE TRIGGER catalog_items_touch BEFORE UPDATE ON catalog_items FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 DROP TRIGGER IF EXISTS users_touch ON users;
 CREATE TRIGGER users_touch BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+DROP TRIGGER IF EXISTS user_mfa_touch ON user_mfa;
+CREATE TRIGGER user_mfa_touch BEFORE UPDATE ON user_mfa FOR EACH ROW EXECUTE FUNCTION touch_updated_at();

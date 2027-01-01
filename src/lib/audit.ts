@@ -3,6 +3,12 @@ const actionLabels: Record<string, string> = {
   login: 'Connexion réussie',
   login_failed: 'Échec de connexion',
   logout: 'Déconnexion',
+  mfa_setup_started: 'Initialisation MFA',
+  mfa_enable: 'MFA activé',
+  mfa_disable: 'MFA désactivé',
+  mfa_login: 'Connexion MFA réussie',
+  mfa_login_failed: 'Échec MFA',
+  mfa_recovery_used: 'Code de récupération utilisé',
   user_create: 'Utilisateur créé',
   user_update: 'Utilisateur modifié',
   update_smtp_settings: 'Configuration SMTP modifiée',
@@ -37,6 +43,10 @@ const payloadLabels: Record<string, string> = {
   format: 'Format',
   status: 'Statut',
   period: 'Période',
+  recoveryCodes: 'Codes générés',
+  method: 'Méthode',
+  attempts: 'Tentatives',
+  mfa: 'MFA',
 };
 
 export const formatAuditAction = (action: string, entityType: string) => {

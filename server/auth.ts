@@ -3,6 +3,7 @@ import { Router, type NextFunction, type Request, type Response } from 'express'
 import type { Pool, PoolClient } from 'pg';
 import type { PublicUser, UserRole } from '../src/types';
 import { recordAudit } from './audit';
+import { MfaError, MfaService } from './mfa-service';
 
 const SESSION_COOKIE = 'factufacile_session';
 const SESSION_DURATION_SECONDS = 7 * 24 * 60 * 60;
@@ -101,8 +102,11 @@ export class AuthService {
   private memorySessions = new Map<string, SessionRecord>();
   private attempts = new Map<string, { count: number; resetAt: number }>();
   private setupInProgress = false;
+  private mfa: MfaService;
 
-  constructor(private pool: Pool | null, public readonly required: boolean) {}
+  constructor(private pool: Pool | null, public readonly required: boolean) {
+    this.mfa = new MfaService(pool, hashPassword, verifyPassword);
+  }
 
   async countUsers() {
     if (!this.pool) return this.memoryUsers.length;
@@ -290,7 +294,8 @@ export class AuthService {
   };
 
   requireAuth = (req: Request, res: Response, next: NextFunction) => {
-    if (!this.required || ['/auth/status', '/auth/login', '/auth/setup', '/health'].includes(req.path)) return next();
+    const publicPath = ['/auth/status', '/auth/login', '/auth/setup', '/health'].includes(req.path) || (req.path === '/auth/mfa' && req.method === 'POST');
+    if (!this.required || publicPath) return next();
     const request = req as AuthRequest;
     if (!request.authUser || !request.authSession) return res.status(401).json({ error: 'Authentification requise.' });
     if (!['GET', 'HEAD', 'OPTIONS'].includes(req.method)) {
@@ -312,10 +317,15 @@ export class AuthService {
       try {
         await handler(req, res);
       } catch (error) {
-        if (error instanceof AuthError) return res.status(error.status).json({ error: error.message });
+        if (error instanceof AuthError || error instanceof MfaError) return res.status(error.status).json({ error: error.message });
         next(error);
       }
     };
+
+    router.use('/auth/mfa', (_req, res, next) => {
+      res.setHeader('Cache-Control', 'no-store');
+      next();
+    });
 
     router.get('/auth/status', handle(async (req, res) => {
       const request = req as AuthRequest;
@@ -351,8 +361,53 @@ export class AuthService {
         throw new AuthError(401, 'E-mail ou mot de passe incorrect.');
       }
       this.clearRateLimit(key);
+      const challenge = await this.mfa.beginLogin(user);
+      if (challenge.required) {
+        res.setHeader('Cache-Control', 'no-store');
+        res.json({ mfaRequired: true, mfaToken: challenge.token });
+        return;
+      }
       const session = await this.createSession(user.id);
       if (this.pool) await recordAudit(this.pool, { actor: user.id, action: 'login', entityType: 'auth', entityId: user.id });
+      setSessionCookie(req, res, session.token);
+      res.json({ user, csrfToken: session.csrfToken });
+    }));
+
+    router.get('/auth/mfa/status', this.requireOwner, handle(async (req, res) => {
+      res.json(await this.mfa.status(requestActor(req)));
+    }));
+
+    router.post('/auth/mfa/setup', this.requireOwner, handle(async (req, res) => {
+      res.json(await this.mfa.startEnrollment(requestActor(req)));
+    }));
+
+    router.post('/auth/mfa/enable', this.requireOwner, handle(async (req, res) => {
+      const key = `mfa-enable:${req.ip}`;
+      this.rateLimit(key);
+      const { code = '' } = req.body as { code?: string };
+      const recoveryCodes = await this.mfa.confirmEnrollment(requestActor(req), code, hashToken(readSessionToken(req)));
+      this.clearRateLimit(key);
+      res.json({ recoveryCodes });
+    }));
+
+    router.delete('/auth/mfa', this.requireOwner, handle(async (req, res) => {
+      const key = `mfa-disable:${req.ip}`;
+      this.rateLimit(key);
+      const { code = '' } = req.body as { code?: string };
+      await this.mfa.disable(requestActor(req), code, hashToken(readSessionToken(req)));
+      this.clearRateLimit(key);
+      res.status(204).end();
+    }));
+
+    router.post('/auth/mfa', handle(async (req, res) => {
+      const key = `mfa-login:${req.ip}`;
+      this.rateLimit(key);
+      const { mfaToken = '', code = '' } = req.body as { mfaToken?: string; code?: string };
+      if (!mfaToken || !code) throw new AuthError(400, 'Jeton et code MFA requis.');
+      const user = await this.mfa.completeLogin(mfaToken, code);
+      const session = await this.createSession(user.id);
+      if (this.pool) await recordAudit(this.pool, { actor: user.id, action: 'login', entityType: 'auth', entityId: user.id, payload: { mfa: true } });
+      this.clearRateLimit(key);
       setSessionCookie(req, res, session.token);
       res.json({ user, csrfToken: session.csrfToken });
     }));
