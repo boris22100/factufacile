@@ -46,8 +46,17 @@ jobs:
         env:
           FACTUFACILE_IMAGE: factufacile:ci
           DATABASE_URL: postgresql://127.0.0.1:5432/factufacile
+          BACKUP_ENCRYPTION_KEY: AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=
       - name: Build Docker image
         run: docker build --tag factufacile:ci .
+      - name: Validate backup volume permissions
+        run: |
+          docker volume create factufacile-backup-ci
+          cleanup() {
+            docker volume rm factufacile-backup-ci >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          docker run --rm --network none --volume factufacile-backup-ci:/backups --entrypoint node factufacile:ci -e "require('fs').writeFileSync('/backups/write-test','ok')"
       - name: Smoke test Docker image
         run: |
           docker run --detach --name factufacile-ci --env ALLOW_DEMO_MODE=true --env AUTH_REQUIRED=false --publish 127.0.0.1:3001:3001 factufacile:ci
@@ -90,3 +99,73 @@ jobs:
           path: trivy-image.json
           if-no-files-found: ignore
           retention-days: 7
+  postgres:
+    name: PostgreSQL
+    needs: security
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: factufacile_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d factufacile_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Test migration and backups on PostgreSQL
+        run: npm run test:postgres
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/factufacile_test
+      - name: Test automated backup entrypoint
+        run: |
+          rm -rf /tmp/factufacile-backup-job
+          mkdir -p /tmp/factufacile-backup-job
+          BACKUP_DIR=/tmp/factufacile-backup-job BACKUP_ENCRYPTION_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= BACKUP_INTERVAL_HOURS=1 BACKUP_RETENTION_DAYS=7 DATABASE_URL="$TEST_DATABASE_URL" node --import tsx server/backup-job.ts --once
+          node -e "const fs=require('fs');const dir='/tmp/factufacile-backup-job';const status=JSON.parse(fs.readFileSync(dir+'/status.json','utf8'));if(!status.lastSuccess||status.lastError||!status.file)process.exit(1);const raw=fs.readFileSync(dir+'/'+status.file,'utf8');if(raw.includes('Atelier Nova'))process.exit(1)"
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/factufacile_test
+      - name: Test encrypted restore API
+        run: |
+          rm -f /tmp/factufacile-auth-cookies /tmp/factufacile-auth-setup.json /tmp/factufacile-restore-result.json /tmp/factufacile-restore-app.log
+          DATABASE_URL="$TEST_DATABASE_URL" AUTH_REQUIRED=true ALLOW_DEMO_MODE=false BACKUP_ENCRYPTION_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= FACTUFACILE_HOST=127.0.0.1 FACTUFACILE_PORT=3107 NODE_ENV=test node --import tsx server/index.ts >/tmp/factufacile-restore-app.log 2>&1 &
+          pid=$!
+          cleanup() {
+            kill "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+          }
+          trap cleanup EXIT
+          ready=false
+          for attempt in {1..30}; do
+            if curl --fail --silent http://127.0.0.1:3107/api/health >/dev/null 2>&1; then
+              ready=true
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != true ]; then
+            cat /tmp/factufacile-restore-app.log
+            exit 1
+          fi
+          curl --fail --silent --cookie-jar /tmp/factufacile-auth-cookies -H 'Content-Type: application/json' --data '{"name":"Propriétaire Test","email":"owner@example.test","password":"TestPostgres!2027"}' http://127.0.0.1:3107/api/auth/setup >/tmp/factufacile-auth-setup.json
+          csrf=$(jq --exit-status --raw-output '.csrfToken' /tmp/factufacile-auth-setup.json)
+          backup_file=$(jq --exit-status --raw-output '.file' /tmp/factufacile-backup-job/status.json)
+          curl --fail --silent --cookie /tmp/factufacile-auth-cookies -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data-binary "@/tmp/factufacile-backup-job/$backup_file" http://127.0.0.1:3107/api/backup/restore >/tmp/factufacile-restore-result.json
+          jq --exit-status '.restored.companies == 1 and .restored.documents == 1 and .restored.document_lines == 2' /tmp/factufacile-restore-result.json >/dev/null
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/factufacile_test

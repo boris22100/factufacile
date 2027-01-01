@@ -12,6 +12,7 @@ services:
       FACTUFACILE_HOST: 0.0.0.0
       FACTUFACILE_PORT: 3001
       DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL to the external PostgreSQL database}"
+      BACKUP_ENCRYPTION_KEY: "${BACKUP_ENCRYPTION_KEY:?Set BACKUP_ENCRYPTION_KEY to a base64-encoded 32-byte key}"
     ports:
       - "${FACTUFACILE_BIND_ADDRESS:-127.0.0.1}:${FACTUFACILE_PORT:-3001}:3001"
     healthcheck:
@@ -20,3 +21,26 @@ services:
       timeout: 5s
       retries: 6
       start_period: 15s
+  backup:
+    image: "${FACTUFACILE_IMAGE:?Set FACTUFACILE_IMAGE to the prebuilt image}"
+    init: true
+    restart: unless-stopped
+    command: ["node", "--import", "tsx", "server/backup-job.ts"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: "${DATABASE_URL:?Set DATABASE_URL to the external PostgreSQL database}"
+      BACKUP_DIR: /backups
+      BACKUP_ENCRYPTION_KEY: "${BACKUP_ENCRYPTION_KEY:?Set BACKUP_ENCRYPTION_KEY to a base64-encoded 32-byte key}"
+      BACKUP_INTERVAL_HOURS: "${BACKUP_INTERVAL_HOURS:-24}"
+      BACKUP_RETENTION_DAYS: "${BACKUP_RETENTION_DAYS:-30}"
+    volumes:
+      - factufacile-backups:/backups
+    healthcheck:
+      test: ["CMD", "node", "-e", "const fs=require('fs');const s=JSON.parse(fs.readFileSync(process.env.BACKUP_DIR+'/status.json','utf8'));const success=Date.parse(s.lastSuccess);const attempt=Date.parse(s.lastAttempt);const failed=s.lastError&&(!success||attempt>=success);const stale=!success||Date.now()-success>Number(process.env.BACKUP_INTERVAL_HOURS||24)*3600000+300000;process.exit(failed||stale?1:0)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+
+volumes:
+  factufacile-backups:

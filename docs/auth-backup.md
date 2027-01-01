@@ -14,11 +14,53 @@ Les mots de passe sont hashés avec `scrypt` et un sel aléatoire. Les sessions 
 
 `AUTH_REQUIRED=false` est réservé aux démonstrations locales et aux smoke tests. Ne pas l’utiliser pour une instance accessible à des utilisateurs non maîtrisés. Derrière un reverse proxy HTTPS, vérifier que le cookie est bien marqué `Secure` ; `COOKIE_SECURE=true` permet de l’imposer. Ne mettre `TRUST_PROXY=true` que si l’application est derrière un proxy de confiance qui nettoie les en-têtes `X-Forwarded-For` et `X-Forwarded-Proto`, afin que le rate limiting utilise la bonne adresse client.
 
-## Export PostgreSQL
+## Export PostgreSQL manuel
 
 Dans **Paramètres → Sauvegardes**, le propriétaire peut télécharger un JSON contenant les tables métier : entreprise et paramètres comptables, contacts, consentements, demandes RGPD, événements, documents, lignes, paiements, catalogue, exports et journaux d’audit.
 
-L’export utilise une transaction `REPEATABLE READ READ ONLY`. Les utilisateurs, hash de mots de passe et sessions ne sont jamais inclus. Conserver le fichier chiffré dans un emplacement séparé de la base.
+L’export utilise une transaction `REPEATABLE READ READ ONLY`. Les utilisateurs, hash de mots de passe et sessions ne sont jamais inclus. Le téléchargement manuel est en clair : le chiffrer avant de le conserver ou de le transmettre, dans un emplacement séparé de la base.
+
+## Sauvegardes automatisées chiffrées
+
+Le service Compose `backup` utilise la même image que l’application, sans port exposé. Il lance une sauvegarde au démarrage puis selon `BACKUP_INTERVAL_HOURS`, par défaut toutes les 24 heures. Après un échec, il réessaie après cinq minutes au plus tard. Les fichiers sont écrits dans le volume nommé `factufacile-backups` :
+
+- chiffrement AES-256-GCM avec un IV aléatoire et une clé de 32 octets ;
+- écriture atomique avec permissions `600` ;
+- relecture, déchiffrement et comparaison avec la source avant validation ;
+- empreinte SHA-256, taille et horodatage dans `status.json` ;
+- rétention par défaut de 30 jours, en conservant toujours le fichier le plus récent ;
+- healthcheck en échec si le dernier essai a échoué ou si le dernier succès est trop ancien.
+
+Dans `.env`, renseigner une clé aléatoire encodée en base64. Sous Linux ou Termux, `openssl rand -base64 32` peut la générer. La même clé doit rester disponible pour les services `app` et `backup` :
+
+```bash
+BACKUP_ENCRYPTION_KEY=coller-ici-la-cle-generee
+BACKUP_INTERVAL_HOURS=24
+BACKUP_RETENTION_DAYS=30
+```
+
+Ne jamais committer ni journaliser cette clé. Sans elle, les fichiers `.enc` ne peuvent pas être restaurés. Il n’existe pas encore de rotation automatique des clés.
+
+Démarrer puis contrôler les deux services :
+
+```bash
+docker compose up -d
+docker compose ps
+docker compose logs backup
+docker compose exec backup cat /backups/status.json
+```
+
+Le statut contient `lastAttempt`, `lastSuccess`, `lastError`, le dernier fichier, son empreinte et sa taille. Les erreurs sont assainies pour ne pas écrire `DATABASE_URL` ou la clé de chiffrement.
+
+Pour forcer une exécution immédiate sans attendre la planification :
+
+```bash
+docker compose stop backup
+docker compose run --rm --no-deps backup node --import tsx server/backup-job.ts --once
+docker compose start backup
+```
+
+`docker compose down` conserve le volume nommé. **`docker compose down -v` le supprime avec les sauvegardes.** Un volume local ne protège ni contre le vol, ni contre la panne ou la destruction de la machine : organiser une copie chiffrée externe et des exercices périodiques de restauration.
 
 ## Restauration
 
@@ -31,6 +73,8 @@ Avant toute restauration :
 3. Vérifier les comptes, documents, paiements et références.
 4. Seulement ensuite, restaurer sur la base cible avec un compte propriétaire.
 
+Dans **Paramètres → Sauvegardes**, choisir un fichier JSON manuel ou un fichier `.enc` produit par le service automatisé. Pour un `.enc`, l’application utilise `BACKUP_ENCRYPTION_KEY` pour le déchiffrer en mémoire : aucun JSON en clair temporaire n’est créé. La session propriétaire et le jeton CSRF restent obligatoires.
+
 Le fichier doit provenir de FactuFacile et contenir exactement l’entreprise courante. Les colonnes inconnues, entreprises différentes et références clients/factures absentes sont refusées avant toute suppression. La taille du fichier est limitée à 25 Mo. Les anciennes sauvegardes sans les six colonnes de comptes et journaux sont acceptées avec les valeurs par défaut documentées dans le [guide des exports comptables](exports-comptables.md).
 
 ## Migration
@@ -41,4 +85,16 @@ Appliquer le schéma idempotent avant d’utiliser ces fonctions :
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
 ```
 
-Cette commande ajoute notamment `users`, `sessions`, les tables métier nécessaires aux sauvegardes et les colonnes `customer_account`, `sales_account`, `vat_account`, `bank_account`, `sales_journal` et `bank_journal`. Les exports manuels ne remplacent pas une politique de sauvegardes automatiques, de rétention et de tests périodiques de restauration.
+Cette commande ajoute notamment `users`, `sessions`, les tables métier nécessaires aux sauvegardes et les colonnes `customer_account`, `sales_account`, `vat_account`, `bank_account`, `sales_journal` et `bank_journal`.
+
+## Vérifications PostgreSQL réelles
+
+La CI démarre PostgreSQL 16 jetable et vérifie la migration d’une ancienne base, la double application du schéma, la restauration complète, le rollback SQL, les anciennes sauvegardes comptables, le fichier automatisé chiffré et son restauration HTTP avec cookie propriétaire et CSRF. Elle contrôle également l’écriture du conteneur non root dans le volume Docker.
+
+Pour exécuter les tests d’intégration localement :
+
+```bash
+TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/factufacile_test npm run test:postgres
+```
+
+**Attention : ces tests réinitialisent le schéma `public` de la base ciblée.** Le garde-fou impose un hôte local et un nom terminant par `_test`. Utiliser uniquement une base jetable dédiée.

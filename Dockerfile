@@ -12,7 +12,8 @@ WORKDIR /app
 ENV NODE_ENV=production \
     ALLOW_DEMO_MODE=false \
     FACTUFACILE_HOST=0.0.0.0 \
-    FACTUFACILE_PORT=3001
+    FACTUFACILE_PORT=3001 \
+    BACKUP_DIR=/backups
 COPY package.json package-lock.json ./
 RUN apk upgrade --no-cache \
     && npm ci --omit=dev \
@@ -21,7 +22,9 @@ RUN apk upgrade --no-cache \
        /usr/local/lib/node_modules/corepack \
        /usr/local/bin/npm \
        /usr/local/bin/npx \
-       /usr/local/bin/corepack
+       /usr/local/bin/corepack \
+    && mkdir -p /backups \
+    && chown node:node /backups
 COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY src/data.ts ./src/data.ts

@@ -16,7 +16,7 @@ En production, l’authentification est obligatoire par défaut. Le premier lanc
 
 Prérequis : Docker Compose, une image FactuFacile préconstruite et PostgreSQL externe.
 
-1. Copier `.env.example` vers `.env`, puis renseigner `FACTUFACILE_IMAGE` et `DATABASE_URL`.
+1. Copier `.env.example` vers `.env`, puis renseigner `FACTUFACILE_IMAGE`, `DATABASE_URL` et `BACKUP_ENCRYPTION_KEY` avec une clé aléatoire base64 de 32 octets.
 2. Initialiser ou mettre à jour la base avec `db/schema.sql` et `psql` (script idempotent). Adapter `db/seed.sql` avant d’utiliser des données de démonstration.
 3. Avec l’image GHCR privée, s’authentifier puis démarrer :
 
@@ -27,7 +27,7 @@ docker compose up -d
 curl --fail http://127.0.0.1:3001/api/health
 ```
 
-Le mode démo est désactivé et le port est publié sur `127.0.0.1` par défaut. Le healthcheck échoue tant que la base n’est pas initialisée. Consulter le [guide Docker Compose et GHCR](docs/publication-ghcr.md) pour la publication, le pull et l’initialisation détaillée.
+Le mode démo est désactivé et le port est publié sur `127.0.0.1` par défaut. Le healthcheck échoue tant que la base n’est pas initialisée. Le service `backup`, sans port exposé, écrit des sauvegardes chiffrées dans un volume Docker toutes les 24 heures par défaut. Consulter le [guide Docker Compose et GHCR](docs/publication-ghcr.md) pour le déploiement et le [guide Comptes et sauvegardes](docs/auth-backup.md) pour la clé, la surveillance et la restauration.
 
 ## Démarrage local
 
@@ -46,7 +46,7 @@ Au premier lancement, l’assistant demande le responsable, la profession si app
 
 Trivy analyse les dépendances avant les builds et l’image Docker avant tout push GHCR, sans token à configurer. Les vulnérabilités `HIGH` et `CRITICAL`, même sans correctif, bloquent la CI et la publication. Consulter la [politique de sécurité CI/CD](docs/security.md).
 
-Le suivi des consentements RGPD est intégré, mais ce prototype ne certifie pas la conformité fiscale, comptable ou RGPD. Faire valider les exports par un expert-comptable. Avant une utilisation réelle, faire valider l’archivage probant, Factur-X avec une PDP, le MFA et la politique de sauvegardes automatiques. Pour le paramédical, aucune donnée de santé ne doit être saisie ; les prérequis HDS et professionnels sont détaillés dans le [guide de confidentialité](docs/paramedical.md).
+Le suivi des consentements RGPD est intégré, mais ce prototype ne certifie pas la conformité fiscale, comptable ou RGPD. Faire valider les exports par un expert-comptable. Avant une utilisation réelle, faire valider l’archivage probant, Factur-X avec une PDP, le MFA, la copie externe des sauvegardes et les exercices périodiques de restauration. Pour le paramédical, aucune donnée de santé ne doit être saisie ; les prérequis HDS et professionnels sont détaillés dans le [guide de confidentialité](docs/paramedical.md).
 
 ## Vérifications
 
@@ -56,3 +56,5 @@ npm test
 npm run build
 npm audit
 ```
+
+La CI exécute aussi `npm run test:postgres` sur un PostgreSQL 16 jetable : migration, restauration, rollback, chiffrement et restauration HTTP des sauvegardes automatisées.
