@@ -8,11 +8,17 @@ Les documents sont téléchargeables en PDF A4. Les paiements partiels sont hist
 
 Les comptes clients, ventes, TVA et banque ainsi que les journaux de ventes et de banque sont paramétrables dans **Paramètres → Facturation**. Les exports FEC, Sage, Cegid et EBP reposent sur des écritures équilibrées et des contrôles bloquants avant téléchargement. Les trames Sage, Cegid et EBP restent à faire valider par un expert-comptable. Consulter le [guide des exports comptables](docs/exports-comptables.md).
 
+## TVA et avoirs
+
+Les lignes à TVA positive utilisent la catégorie `S`. Pour une ligne à **0 %**, il faut choisir explicitement `E` (exonération) ou `AE` (autoliquidation) et saisir le motif juridique, limité à 255 caractères. FactuFacile ne déduit pas ce régime du seul taux et n’ajoute plus automatiquement « TVA non applicable, article 293 B du CGI ». Les anciennes lignes positives sans catégorie restent compatibles avec `S` ; les anciennes lignes à 0 % incomplètes restent bloquées pour les exports concernés jusqu’à leur complétion.
+
+Un avoir doit référencer une facture émise existante, pour le même client et à une date antérieure ou égale. Cette référence et les données de TVA sont conservées dans PostgreSQL et les sauvegardes, puis reprises dans les formulaires, l’API, le CII, l’UBL et le PDF.
+
 ## Facturation électronique et PDP
 
-Le socle local de **Conformité → Facturation électronique** contrôle les factures et avoirs émis, produit un XML CII D16B de travail avec un rapport JSON, et conserve des statuts PDP déclarés manuellement par le propriétaire. En mode démo, l’historique reste dans le navigateur ; avec PostgreSQL, il est persisté dans `pdp_events`, sauvegardé et protégé par le rôle owner et le CSRF.
+Le socle local de **Conformité → Facturation électronique** contrôle les factures et avoirs émis, produit un XML CII D16B de travail avec un rapport JSON, et conserve des statuts PDP déclarés manuellement par le propriétaire. Le CII groupe la TVA par catégorie et taux, émet les motifs d’exonération et place la référence de l’avoir dans `ApplicableHeaderTradeSettlement`. En mode démo, l’historique PDP reste dans le navigateur ; avec PostgreSQL, il est persisté dans `pdp_events`, sauvegardé et protégé par le rôle owner et le CSRF.
 
-Ces artefacts ne sont **ni une certification EN 16931, ni un Factur-X, ni une transmission PDP**. Les validations XSD/Schematron et les tests avec la PDP restent externes. Le PDF actuel n’est pas un PDF/A-3 avec pièce jointe CII et ne doit pas être présenté comme Factur-X. Consulter le [guide du socle Factur-X / PDP](docs/facturation-electronique.md) pour les contrôles, les limites et le cycle de vie manuel.
+Ces artefacts ne sont **ni une certification EN 16931, ni un Factur-X, ni une transmission PDP**. Les validations XSD/Schematron et les tests avec la PDP restent externes. L’UBL de l’avoir reste une structure `Invoice` de type `381`, pas un `CreditNote` complet. Le PDF actuel n’est pas un PDF/A-3 avec pièce jointe CII et ne doit pas être présenté comme Factur-X. Consulter le [guide du socle CII / PDP](docs/facturation-electronique.md) pour les contrôles, les limites et le cycle de vie manuel.
 
 ## Relances automatiques
 
@@ -94,4 +100,4 @@ npm run build
 npm audit
 ```
 
-La CI exécute aussi `npm run test:postgres` sur un PostgreSQL 16 jetable : migration, restauration, rollback, chiffrement et restauration HTTP des sauvegardes automatisées. Les tests SMTP utilisent uniquement une boucle locale et les tests de relances un `mailer` factice : aucun e-mail réel n’est envoyé.
+La CI exécute aussi `npm run test:postgres` sur un PostgreSQL 16 jetable : migration des champs fiscaux, restauration, rollback, chiffrement et restauration HTTP des sauvegardes automatisées. Les tests API fiscale et SMTP utilisent uniquement `127.0.0.1` et les tests de relances un `mailer` factice : aucun e-mail réel ni appel PDP n’est effectué.

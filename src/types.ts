@@ -109,12 +109,16 @@ export interface CalendarEvent {
   amount: number;
 }
 
+export type VatCategory = 'S' | 'E' | 'AE';
+
 export interface DocumentLine {
   id: string;
   description: string;
   quantity: number;
   unitPrice: number;
   vatRate: number;
+  vatCategory?: VatCategory;
+  vatExemptionReason?: string;
 }
 
 export interface DocumentPayment {
@@ -140,6 +144,7 @@ export interface BusinessDocument {
   notes: string;
   paymentMethod: string;
   payments?: DocumentPayment[];
+  originDocumentId?: string;
   createdAt: string;
   sentAt?: string;
   paidAt?: string;

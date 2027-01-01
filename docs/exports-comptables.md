@@ -19,7 +19,7 @@ Ces valeurs sont des valeurs initiales à adapter au plan comptable réel de l�
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
 ```
 
-Les sauvegardes antérieures à ces six colonnes restent acceptées. Leur restauration applique les valeurs par défaut ci-dessus, à vérifier avant tout export.
+Les sauvegardes antérieures à ces colonnes restent acceptées. Leur restauration applique les valeurs par défaut ci-dessus, à vérifier avant tout export. Les anciennes lignes sans `vat_category` ni `vat_exemption_reason` sont restaurées avec `NULL` et une chaîne vide : les taux positifs restent compatibles avec `S`, tandis qu’une ligne à 0 % devra être complétée avant un export UBL/CII.
 
 ## Écritures produites
 
@@ -67,7 +67,7 @@ Il ne s’agit pas de connecteurs ni de formats certifiés par Sage, Cegid ou EB
 
 ### CSV générique et UBL
 
-Le CSV générique présente les documents hors brouillon de la période avec leurs totaux. L’export UBL permet de choisir une facture de la période. Il ne constitue pas à lui seul une Factur-X ou une transmission PDP. Le XML CII de travail et le suivi manuel PDP sont disponibles dans **Conformité → Facturation électronique** ; voir le [guide Factur-X / PDP](facturation-electronique.md).
+Le CSV générique présente les documents hors brouillon de la période avec leurs totaux. L’export UBL permet de choisir une facture **ou un avoir** de la période. Il reprend les catégories `S`, `E` ou `AE`, les motifs juridiques saisis, les `TaxSubtotal` par catégorie et taux, ainsi que `BillingReference/InvoiceDocumentReference` pour un avoir. Une ligne à 0 % sans catégorie `E`/`AE` ou sans motif, et un avoir sans facture d’origine valide, bloquent cet export. L’UBL reste un fichier de travail utilisant une structure `Invoice` de type `381` pour l’avoir, pas un document UBL `CreditNote` complet. Il ne constitue pas une Factur-X ou une transmission PDP. Le XML CII de travail et le suivi manuel PDP sont disponibles dans **Conformité → Facturation électronique** ; voir le [guide CII / PDP](facturation-electronique.md).
 
 ## Validation professionnelle et limites
 

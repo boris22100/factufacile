@@ -1,4 +1,5 @@
 import type { BusinessDocument, Company, Party } from '../types';
+import { documentVatNotes } from './fiscal';
 import { documentTotals, formatCurrency, formatDate } from './utils';
 
 type Bytes = number[];
@@ -7,6 +8,7 @@ export interface DocumentPdfInput {
   document: BusinessDocument;
   company: Company;
   customer?: Party;
+  originDocument?: BusinessDocument;
   paymentSummary?: { paid: number; balance: number };
 }
 
@@ -128,7 +130,7 @@ const buildPdf = (pages: Bytes[][]): Uint8Array => {
   return Uint8Array.from(concat(chunks));
 };
 
-export const createDocumentPdf = ({ document, company, customer, paymentSummary }: DocumentPdfInput): Uint8Array => {
+export const createDocumentPdf = ({ document, company, customer, originDocument, paymentSummary }: DocumentPdfInput): Uint8Array => {
   const pages: Bytes[][] = [];
   let commands: Bytes[] = [];
   const totals = documentTotals(document);
@@ -137,7 +139,8 @@ export const createDocumentPdf = ({ document, company, customer, paymentSummary 
   const legalNotes = [
     document.notes,
     document.kind === 'invoice' ? `Pénalités de retard : ${company.latePenalty || 'Non précisées'}. Indemnité forfaitaire de recouvrement : 40 €.` : '',
-    document.lines.some((line) => line.vatRate === 0) ? 'TVA non applicable, article 293 B du CGI, pour les lignes concernées.' : '',
+    documentVatNotes(document),
+    document.kind === 'credit' && originDocument ? `Facture d’origine : ${originDocument.number} du ${formatDate(originDocument.issueDate)}.` : '',
     document.kind === 'invoice' ? 'Escompte pour paiement anticipé : néant.' : '',
   ].filter(Boolean).join(' ');
 

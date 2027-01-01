@@ -32,6 +32,30 @@ describe('exports comptables', () => {
     expect(xml).toContain('<cbc:TaxAmount currencyID="EUR">500.00</cbc:TaxAmount>');
   });
 
+  it('propage les catégories, motifs et sous-totaux de TVA dans le XML UBL', () => {
+    const source = demoData.documents.find((item) => item.id === 'doc-4')!;
+    const document = { ...source, notes: '', lines: [{ ...source.lines[0], vatCategory: 'AE' as const, vatExemptionReason: 'Autoliquidation <preneur>' }] };
+    const xml = documentToUbl(document, demoData.company, demoData.parties.find((party) => party.id === document.partyId));
+    expect(xml).toContain('<cbc:ID>AE</cbc:ID><cbc:Percent>0</cbc:Percent><cbc:TaxExemptionReason>Autoliquidation &lt;preneur&gt;</cbc:TaxExemptionReason>');
+    expect(xml).toContain('<cac:TaxSubtotal><cbc:TaxableAmount currencyID="EUR">1600.00</cbc:TaxableAmount><cbc:TaxAmount currencyID="EUR">0.00</cbc:TaxAmount>');
+    expect(xml).not.toContain('article 293 B');
+  });
+
+  it('référence la facture d’origine dans l’UBL et refuse un avoir orphelin', () => {
+    const origin = demoData.documents[0];
+    const credit = { ...origin, id: 'doc-credit', kind: 'credit' as const, number: 'AV-2027-0001', status: 'Avoir' as const, issueDate: '2027-01-15', dueDate: '2027-02-14', originDocumentId: origin.id };
+    const xml = documentToUbl(credit, demoData.company, demoData.parties[0], origin);
+    expect(xml).toContain('<cbc:InvoiceTypeCode>381</cbc:InvoiceTypeCode>');
+    expect(xml).toContain('<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>FAC-2026-0048</cbc:ID><cbc:IssueDate>2026-12-28</cbc:IssueDate></cac:InvoiceDocumentReference></cac:BillingReference>');
+    expect(() => documentToUbl({ ...credit, originDocumentId: undefined }, demoData.company, demoData.parties[0])).toThrow(/facture d’origine/);
+  });
+
+  it('refuse une ligne UBL à 0 % sans catégorie ou motif complet', () => {
+    const source = demoData.documents.find((item) => item.id === 'doc-4')!;
+    expect(() => documentToUbl({ ...source, lines: [{ ...source.lines[0], vatCategory: undefined, vatExemptionReason: '' }] }, demoData.company)).toThrow(/catégorie E ou AE/);
+    expect(() => documentToUbl({ ...source, lines: [{ ...source.lines[0], vatExemptionReason: '' }] }, demoData.company)).toThrow(/motif juridique/);
+  });
+
   it('échappe les données métier dans le XML', () => {
     const document = { ...demoData.documents[0], partyName: 'Client <Test> & Co', lines: [{ ...demoData.documents[0].lines[0], description: 'Prestation <VIP> & "sur mesure"' }] };
     const xml = documentToUbl(document, demoData.company, { ...demoData.parties[0], name: document.partyName });

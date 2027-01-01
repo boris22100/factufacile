@@ -55,10 +55,13 @@ describe('rendu des écrans métier', () => {
     const event = renderToString(<EventFormModal data={demoData} onClose={noop} onSave={noop} />);
     const scheduledEvent = renderToString(<EventFormModal data={demoData} initialDate="2027-01-05" onClose={noop} onSave={noop} />);
     const document = renderToString(<DocumentFormModal data={demoData} kind="invoice" onClose={noop} onSave={noop} />);
+    const credit = renderToString(<DocumentFormModal data={demoData} kind="credit" onClose={noop} onSave={noop} />);
     expect(party).toContain('Confidentialité');
     expect(event).toContain('Ajouter à l’agenda');
     expect(scheduledEvent).toContain('value="2027-01-05"');
     expect(document).toContain('Prestations &amp; produits');
+    expect(credit).toContain('Facture d’origine');
+    expect(credit).toContain('FAC-2026-0048');
   });
 
   it('rend le formulaire de paiement avec le solde restant', () => {

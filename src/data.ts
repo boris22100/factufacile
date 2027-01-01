@@ -86,7 +86,7 @@ export const demoData: AppData = {
     },
     {
       id: 'doc-4', kind: 'invoice', number: 'FAC-2026-0045', partyId: 'party-5', partyName: 'ClaireMartin Conseil', issueDate: '2026-12-10', dueDate: '2027-01-09', status: 'Payée', regime: 'BNC', paymentMethod: 'Virement bancaire', createdAt: '2026-12-10T11:00:00Z', sentAt: '2026-12-10T11:05:00Z', paidAt: '2026-12-18T16:00:00Z',
-      lines: [{ id: 'line-6', description: 'Session de formation · 2 jours', quantity: 2, unitPrice: 800, vatRate: 0 }], notes: 'TVA non applicable, article 293 B du CGI.',
+      lines: [{ id: 'line-6', description: 'Session de formation · 2 jours', quantity: 2, unitPrice: 800, vatRate: 0, vatCategory: 'E', vatExemptionReason: 'TVA non applicable, article 293 B du CGI' }], notes: '',
     },
     {
       id: 'doc-5', kind: 'quote', number: 'DEV-2026-0031', partyId: 'party-3', partyName: 'Cabinet Arbre', issueDate: '2026-12-18', dueDate: '2027-01-17', status: 'Envoyée', regime: 'BNC', paymentMethod: 'Virement bancaire', createdAt: '2026-12-18T15:40:00Z', sentAt: '2026-12-18T15:45:00Z',

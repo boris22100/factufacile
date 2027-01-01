@@ -27,6 +27,9 @@ describe('validation des sauvegardes', () => {
   it('accepte une ancienne sauvegarde sans les colonnes ajoutées', () => {
     const payload = makePayload();
     for (const column of ['customer_account', 'sales_account', 'vat_account', 'bank_account', 'sales_journal', 'bank_journal', 'email_notifications', 'automatic_reminders']) delete payload.tables.companies[0][column];
+    delete payload.tables.documents[0].origin_document_id;
+    delete payload.tables.document_lines[0].vat_category;
+    delete payload.tables.document_lines[0].vat_exemption_reason;
     expect(backupValidationError(payload)).toBe('');
   });
   it('accepte une ancienne sauvegarde sans historique de relances', () => {
@@ -50,6 +53,48 @@ describe('validation des sauvegardes', () => {
     const unknownTable = makePayload();
     unknownTable.tables.users = [];
     expect(backupValidationError(unknownTable)).toContain('Table non autorisée');
+  });
+
+  it('valide les références des avoirs sans bloquer les anciens avoirs sans colonne d’origine', () => {
+    const legacy = makePayload();
+    legacy.tables.documents[0].kind = 'credit';
+    legacy.tables.documents[0].origin_document_id = null;
+    expect(backupValidationError(legacy)).toBe('');
+
+    const payload = makePayload();
+    const origin = payload.tables.documents[0];
+    Object.assign(origin, { kind: 'invoice', status: 'Envoyée', number: 'FAC-1', party_id: 'party-1', party_name: 'Client', issue_date: '2026-01-01' });
+    const credit = { ...origin, id: 'doc-credit', kind: 'credit', status: 'Avoir', number: 'AV-1', issue_date: '2026-02-01', origin_document_id: 'doc-1' };
+    payload.tables.documents.push(credit);
+    expect(backupValidationError(payload)).toBe('');
+    credit.origin_document_id = 'missing';
+    expect(backupValidationError(payload)).toContain('Référence de facture d’origine invalide');
+  });
+
+  it('refuse les origines d’avoir incohérentes ou les références sur une facture', () => {
+    const validPayload = () => {
+      const payload = makePayload();
+      const origin = payload.tables.documents[0];
+      Object.assign(origin, { kind: 'invoice', status: 'Envoyée', number: 'FAC-1', party_id: 'party-1', party_name: 'Client', issue_date: '2026-01-01' });
+      const credit: BackupPayload['tables']['documents'][number] = { ...origin, id: 'doc-credit', kind: 'credit', status: 'Avoir', number: 'AV-1', issue_date: '2026-02-01', origin_document_id: 'doc-1' };
+      payload.tables.documents.push(credit);
+      return { payload, origin, credit };
+    };
+    const self = validPayload();
+    self.credit.origin_document_id = 'doc-credit';
+    expect(backupValidationError(self.payload)).toContain('propre document');
+    const draft = validPayload();
+    draft.origin.status = 'Brouillon';
+    expect(backupValidationError(draft.payload)).toContain('facture émise');
+    const customer = validPayload();
+    customer.credit.party_id = 'party-2';
+    expect(backupValidationError(customer.payload)).toContain('même client');
+    const date = validPayload();
+    date.credit.issue_date = '2025-12-31';
+    expect(backupValidationError(date.payload)).toContain('postérieure');
+    const invoice = validPayload();
+    invoice.origin.origin_document_id = 'doc-credit';
+    expect(backupValidationError(invoice.payload)).toContain('réservée aux avoirs');
   });
 
   it('refuse les références clients ou factures hors sauvegarde', () => {
@@ -90,15 +135,25 @@ describe('restauration transactionnelle', () => {
     expect(released()).toBe(true);
   });
 
-  it('applique les valeurs comptables par défaut aux anciennes sauvegardes', async () => {
+  it('applique les valeurs par défaut aux anciennes sauvegardes', async () => {
     const payload = makePayload();
     const defaults: Record<string, string> = { customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ' };
     for (const column of Object.keys(defaults)) delete payload.tables.companies[0][column];
+    delete payload.tables.documents[0].origin_document_id;
+    delete payload.tables.document_lines[0].vat_category;
+    delete payload.tables.document_lines[0].vat_exemption_reason;
     const { pool, queries } = fakePool();
     await restoreBackup(pool, payload);
     const insert = queries.find((query) => query.text.startsWith('INSERT INTO companies'))!;
     const columns = listBackupTables().find((table) => table.name === 'companies')!.columns;
     for (const [column, value] of Object.entries(defaults)) expect(insert.values?.[columns.indexOf(column)]).toBe(value);
+    const documentInsert = queries.find((query) => query.text.startsWith('INSERT INTO documents'))!;
+    const documentColumns = listBackupTables().find((table) => table.name === 'documents')!.columns;
+    expect(documentInsert.values?.[documentColumns.indexOf('origin_document_id')]).toBeNull();
+    const lineInsert = queries.find((query) => query.text.startsWith('INSERT INTO document_lines'))!;
+    const lineColumns = listBackupTables().find((table) => table.name === 'document_lines')!.columns;
+    expect(lineInsert.values?.[lineColumns.indexOf('vat_category')]).toBeNull();
+    expect(lineInsert.values?.[lineColumns.indexOf('vat_exemption_reason')]).toBe('');
   });
 
   it('conserve le journal local et ignore les journaux importés', async () => {

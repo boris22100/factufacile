@@ -23,7 +23,8 @@ export default function EInvoicePanel({ data, canManagePdp, persistent, onRecord
   const [selectedId, setSelectedId] = useState('');
   const selected = documents.find((document) => document.id === selectedId) ?? documents[0];
   const customer = selected ? data.parties.find((party) => party.id === selected.partyId) : undefined;
-  const validation = useMemo(() => selected ? validateEInvoice(selected, data.company, customer) : null, [selected, data.company, customer]);
+  const originDocument = selected?.kind === 'credit' ? data.documents.find((document) => document.id === selected.originDocumentId) : undefined;
+  const validation = useMemo(() => selected ? validateEInvoice(selected, data.company, customer, originDocument) : null, [selected, data.company, customer, originDocument]);
   const [status, setStatus] = useState<PdpStatus>('transmitted');
   const [providerReference, setProviderReference] = useState('');
   const [note, setNote] = useState('');
@@ -37,7 +38,7 @@ export default function EInvoicePanel({ data, canManagePdp, persistent, onRecord
     if (!selected || !validation) return;
     if (!validation.canGenerate) { notify(validation.errors[0] ?? 'Corrigez les contrôles avant de télécharger le CII.'); return; }
     try {
-      const xml = documentToCii(selected, data.company, customer);
+      const xml = documentToCii(selected, data.company, customer, originDocument);
       downloadFile(`${safeFilename(selected.number)}-CII-travail.xml`, xml, 'application/xml;charset=utf-8');
       notify('XML CII de travail téléchargé · validations XSD, Schematron et PDP encore requises');
     } catch (caught) {
@@ -47,7 +48,7 @@ export default function EInvoicePanel({ data, canManagePdp, persistent, onRecord
 
   const downloadReport = () => {
     if (!selected) return;
-    const report = createEInvoicePreparationReport(selected, data.company, customer);
+    const report = createEInvoicePreparationReport(selected, data.company, customer, originDocument);
     downloadFile(`${safeFilename(selected.number)}-preparation-CII.json`, JSON.stringify(report, null, 2), 'application/json;charset=utf-8');
     notify('Rapport de préparation téléchargé · il ne constitue pas une certification');
   };

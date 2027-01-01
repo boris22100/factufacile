@@ -24,7 +24,14 @@ describe('catalogue des articles', () => {
       quantity: 1,
       unitPrice: item.unitPrice,
       vatRate: item.vatRate,
+      vatCategory: 'S',
+      vatExemptionReason: '',
     });
+  });
+
+  it('laisse la catégorie et le motif à saisir pour un article à 0 %', () => {
+    const item = { ...demoData.catalog![0], vatRate: 0 };
+    expect(catalogItemToLine(item, 'line-zero')).toMatchObject({ vatRate: 0, vatCategory: undefined, vatExemptionReason: '' });
   });
 
   it('valide les informations nécessaires à la réutilisation', () => {

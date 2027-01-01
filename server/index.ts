@@ -13,6 +13,7 @@ import { decryptBackup, readBackupKey } from './backup-vault';
 import { documentTotals } from '../src/lib/utils';
 import { mapPdpEvent, PdpError, recordPdpEvent } from './pdp';
 import { accountingExportError, documentsToFec } from '../src/lib/accounting';
+import { documentFiscalError } from '../src/lib/fiscal';
 import { canUsePartyKind, companySetupError, normalizeCompany } from '../src/lib/workspace';
 import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentLine, DocumentPayment, ExportRecord, Party, SmtpSettingsInput } from '../src/types';
 
@@ -120,14 +121,14 @@ const mapEvent = (row: Row): CalendarEvent => ({
   status: row.status, description: row.description, amount: Number(row.amount),
 });
 const mapCatalogItem = (row: Row): CatalogItem => ({ id: row.id, name: row.name, description: row.description, kind: row.kind, unit: row.unit, unitPrice: Number(row.unit_price), vatRate: Number(row.vat_rate), active: row.active, createdAt: dateTime(row.created_at) });
-const mapLine = (row: Row): DocumentLine => ({ id: row.id, description: row.description, quantity: Number(row.quantity), unitPrice: Number(row.unit_price), vatRate: Number(row.vat_rate) });
+const mapLine = (row: Row): DocumentLine => ({ id: row.id, description: row.description, quantity: Number(row.quantity), unitPrice: Number(row.unit_price), vatRate: Number(row.vat_rate), vatCategory: row.vat_category ?? undefined, vatExemptionReason: row.vat_exemption_reason ?? '' });
 const mapPayment = (row: Row): DocumentPayment => ({ id: row.id, amount: Number(row.amount), date: dateOnly(row.payment_date), method: row.method, reference: row.reference, createdAt: dateTime(row.created_at) });
 const mapDocument = (row: Row, lines: Row[], payments: Row[]): BusinessDocument => ({
   id: row.id, kind: row.kind, number: row.number, partyId: row.party_id ?? '', partyName: row.party_name,
   issueDate: dateOnly(row.issue_date), dueDate: dateOnly(row.due_date), status: row.status, regime: row.regime,
   lines: lines.filter((line) => line.document_id === row.id).sort((a, b) => a.position - b.position).map(mapLine),
   payments: payments.filter((payment) => payment.document_id === row.id).sort((a, b) => String(a.payment_date).localeCompare(String(b.payment_date))).map(mapPayment),
-  notes: row.notes, paymentMethod: row.payment_method, createdAt: dateTime(row.created_at), sentAt: dateTime(row.sent_at) || undefined, paidAt: dateTime(row.paid_at) || undefined,
+  notes: row.notes, paymentMethod: row.payment_method, originDocumentId: row.origin_document_id ?? undefined, createdAt: dateTime(row.created_at), sentAt: dateTime(row.sent_at) || undefined, paidAt: dateTime(row.paid_at) || undefined,
 });
 const mapExport = (row: Row): ExportRecord => ({ id: row.id, name: row.name, format: row.format, date: dateTime(row.created_at), status: row.status, size: row.size });
 const documentPaymentError = (document: BusinessDocument) => {
@@ -233,13 +234,13 @@ async function upsertDocument(document: BusinessDocument) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const values = [document.id, companyId, nullable(document.partyId), document.partyName, document.kind, document.number, document.issueDate, document.dueDate, document.status, document.regime, document.notes, document.paymentMethod, document.createdAt || new Date().toISOString(), document.sentAt ?? null, document.paidAt ?? null];
-    await client.query(`INSERT INTO documents (id, company_id, party_id, party_name, kind, number, issue_date, due_date, status, regime, notes, payment_method, created_at, sent_at, paid_at)
+    const values = [document.id, companyId, nullable(document.partyId), document.partyName, document.kind, document.number, document.issueDate, document.dueDate, document.status, document.regime, document.notes, document.paymentMethod, document.originDocumentId ?? null, document.createdAt || new Date().toISOString(), document.sentAt ?? null, document.paidAt ?? null];
+    await client.query(`INSERT INTO documents (id, company_id, party_id, party_name, kind, number, issue_date, due_date, status, regime, notes, payment_method, origin_document_id, created_at, sent_at, paid_at)
       VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})
-      ON CONFLICT (id) DO UPDATE SET party_id = EXCLUDED.party_id, party_name = EXCLUDED.party_name, kind = EXCLUDED.kind, number = EXCLUDED.number, issue_date = EXCLUDED.issue_date, due_date = EXCLUDED.due_date, status = EXCLUDED.status, regime = EXCLUDED.regime, notes = EXCLUDED.notes, payment_method = EXCLUDED.payment_method, sent_at = EXCLUDED.sent_at, paid_at = EXCLUDED.paid_at`, values);
+      ON CONFLICT (id) DO UPDATE SET party_id = EXCLUDED.party_id, party_name = EXCLUDED.party_name, kind = EXCLUDED.kind, number = EXCLUDED.number, issue_date = EXCLUDED.issue_date, due_date = EXCLUDED.due_date, status = EXCLUDED.status, regime = EXCLUDED.regime, notes = EXCLUDED.notes, payment_method = EXCLUDED.payment_method, origin_document_id = EXCLUDED.origin_document_id, sent_at = EXCLUDED.sent_at, paid_at = EXCLUDED.paid_at`, values);
     await client.query('DELETE FROM document_lines WHERE document_id = $1', [document.id]);
     for (const [index, line] of document.lines.entries()) {
-      await client.query('INSERT INTO document_lines (id, document_id, position, description, quantity, unit_price, vat_rate) VALUES ($1, $2, $3, $4, $5, $6, $7)', [line.id, document.id, index, line.description, line.quantity, line.unitPrice, line.vatRate]);
+      await client.query('INSERT INTO document_lines (id, document_id, position, description, quantity, unit_price, vat_rate, vat_category, vat_exemption_reason) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)', [line.id, document.id, index, line.description, line.quantity, line.unitPrice, line.vatRate, line.vatCategory ?? null, line.vatExemptionReason ?? '']);
     }
     await client.query('DELETE FROM document_payments WHERE document_id = $1', [document.id]);
     for (const payment of document.payments ?? []) {
@@ -269,6 +270,17 @@ const route = (handler: (req: Request, res: Response) => Promise<void>) => (req:
 async function partyValidationError(party: Party) {
   if (!party.name?.trim() || !['client', 'patient', 'supplier'].includes(party.kind)) return 'Nom et type de fiche requis';
   if (party.kind === 'patient' && !canUsePartyKind((await getData()).company, party.kind)) return 'Les patients sont réservés au profil paramédical';
+  return '';
+}
+
+async function documentRouteValidationError(document: BusinessDocument) {
+  const data = await getData();
+  const originDocument = data.documents.find((item) => item.id === document.originDocumentId);
+  const fiscalError = documentFiscalError(document, originDocument);
+  if (fiscalError) return fiscalError;
+  const current = data.documents.find((item) => item.id === document.id);
+  const referencedCredit = data.documents.find((item) => item.kind === 'credit' && item.originDocumentId === document.id);
+  if (current && referencedCredit && (document.kind !== 'invoice' || document.status === 'Brouillon' || document.number !== current.number || document.partyId !== current.partyId || document.partyName !== current.partyName || document.issueDate !== current.issueDate)) return 'Cette facture est utilisée comme origine d’un avoir : son numéro, son client, sa date, son type et son émission ne peuvent plus être modifiés.';
   return '';
 }
 
@@ -376,6 +388,8 @@ app.delete('/api/catalog/:id', route(async (req, res) => {
 app.post('/api/documents', route(async (req, res) => {
   const document = req.body as BusinessDocument;
   if (!document.number || !document.partyName || !document.lines?.length) { res.status(400).json({ error: 'Numéro, destinataire et lignes requis' }); return; }
+  const fiscalError = await documentRouteValidationError(document);
+  if (fiscalError) { res.status(400).json({ error: fiscalError }); return; }
   const paymentError = documentPaymentError(document);
   if (paymentError) { res.status(400).json({ error: paymentError }); return; }
   if (await useDatabase()) await upsertDocument(document);
@@ -384,6 +398,8 @@ app.post('/api/documents', route(async (req, res) => {
 }));
 app.put('/api/documents/:id', route(async (req, res) => {
   const document = { ...(req.body as BusinessDocument), id: String(req.params.id) };
+  const fiscalError = await documentRouteValidationError(document);
+  if (fiscalError) { res.status(400).json({ error: fiscalError }); return; }
   const paymentError = documentPaymentError(document);
   if (paymentError) { res.status(400).json({ error: paymentError }); return; }
   if (await useDatabase()) await upsertDocument(document);
