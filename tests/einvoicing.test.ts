@@ -31,12 +31,23 @@ describe('préparation CII et contrôles EN 16931 locaux', () => {
     expect(xml).toContain('<udt:DateTimeString format="102">20261228</udt:DateTimeString>');
     expect(xml).toContain('<ram:ID schemeID="0002">91245678900021</ram:ID>');
     expect(xml).toContain('<ram:ID schemeID="0002">83422109000018</ram:ID>');
-    expect(xml).toContain('<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>30</ram:TypeCode></ram:SpecifiedTradeSettlementPaymentMeans>');
-    expect(xml).toContain('<ram:LineTotalAmount currencyID="EUR">2500.00</ram:LineTotalAmount>');
+    expect(xml).toContain('<ram:LineTotalAmount>2500.00</ram:LineTotalAmount>');
     expect(xml).toContain('<ram:TaxTotalAmount currencyID="EUR">500.00</ram:TaxTotalAmount>');
-    expect(xml).toContain('<ram:GrandTotalAmount currencyID="EUR">3000.00</ram:GrandTotalAmount>');
-    expect(xml).toContain('<ram:DuePayableAmount currencyID="EUR">3000.00</ram:DuePayableAmount>');
+    expect(xml).toContain('<ram:GrandTotalAmount>3000.00</ram:GrandTotalAmount>');
+    expect(xml).toContain('<ram:DuePayableAmount>3000.00</ram:DuePayableAmount>');
     expect(xml).toContain('<ram:CategoryCode>S</ram:CategoryCode>');
+  });
+
+  it('respecte le profil CII pour la livraison, les montants, l’e-mail et le paiement', () => {
+    const document = invoice();
+    const validation = validateEInvoice(document, seller(), customer());
+    const xml = documentToCii(document, seller(), customer());
+    expect(xml).toContain('<ram:ApplicableHeaderTradeDelivery/>');
+    expect(xml).toContain('<ram:URIID schemeID="EM">');
+    expect(xml).not.toContain('schemeID="SMTP"');
+    expect(xml).not.toContain('<ram:SpecifiedTradeSettlementPaymentMeans>');
+    expect(xml).not.toMatch(/<(?:ChargeAmount|CalculatedAmount|BasisAmount|LineTotalAmount|TaxBasisTotalAmount|GrandTotalAmount|DuePayableAmount|TotalPrepaidAmount) currencyID=/);
+    expect(validation.warnings.join(' ')).toContain('aucun bloc SpecifiedTradeSettlementPaymentMeans incomplet n’est émis');
   });
 
   it('échappe les données métier sans injecter de balises', () => {
@@ -87,8 +98,9 @@ describe('préparation CII et contrôles EN 16931 locaux', () => {
     const xml = documentToCii(document, seller(), customer());
     const settlement = xml.split('<ram:ApplicableHeaderTradeSettlement>')[1];
     expect(settlement.match(/<ram:ApplicableTradeTax>/g)).toHaveLength(2);
-    expect(xml).toContain('<ram:PaidAmount currencyID="EUR">500.00</ram:PaidAmount>');
-    expect(xml).toContain('<ram:DuePayableAmount currencyID="EUR">2610.00</ram:DuePayableAmount>');
+    expect(xml).toContain('<ram:TotalPrepaidAmount>500.00</ram:TotalPrepaidAmount>');
+    expect(xml).not.toContain('<ram:PaidAmount');
+    expect(xml).toContain('<ram:DuePayableAmount>2610.00</ram:DuePayableAmount>');
   });
 
   it('exige une catégorie et un motif explicite pour chaque ligne à 0 %', () => {
@@ -107,7 +119,7 @@ describe('préparation CII et contrôles EN 16931 locaux', () => {
     const xml = documentToCii(document, seller(), customer());
     expect(xml).toContain(`<ram:CategoryCode>${vatCategory}</ram:CategoryCode>`);
     expect(xml).toContain(`<ram:ExemptionReason>${reason}</ram:ExemptionReason>`);
-    expect(xml).toContain('<ram:CalculatedAmount currencyID="EUR">0.00</ram:CalculatedAmount>');
+    expect(xml).toContain('<ram:CalculatedAmount>0.00</ram:CalculatedAmount>');
     expect(xml).toContain('<ram:RateApplicablePercent>0</ram:RateApplicablePercent>');
   });
 

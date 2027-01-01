@@ -82,7 +82,7 @@ export default function EInvoicePanel({ data, canManagePdp, persistent, onRecord
         <div className="einvoice-total-line"><span>Total TTC</span><strong>{formatCurrency(validation.totals.total, 2)}</strong><span>Solde</span><strong>{formatCurrency(validation.totals.due, 2)}</strong></div>
         <div className="check-list einvoice-check-list">{validation.checks.map((check) => <div className={check.status === 'passed' ? 'done' : check.status === 'warning' ? 'pending' : 'failed'} key={check.id}><span>{check.status === 'passed' ? <Check size={13} /> : check.status === 'warning' ? <Info size={12} /> : <CircleAlert size={12} />}</span><p><strong>{check.label}</strong><small>{check.detail}</small></p></div>)}</div>
         <div className="einvoice-actions"><Button icon={FileText} disabled={!validation.canGenerate} onClick={downloadCii}>Télécharger le XML CII</Button><Button icon={FileJson} onClick={downloadReport}>Rapport JSON</Button></div>
-        <div className="form-notice"><ShieldCheck size={16} /><span>Le XML utilise le profil générique <code>urn:cen.eu:en16931:2017</code>. Les validations XSD, Schematron et PDP restent externes. Le PDF actuel n’est pas un Factur-X.</span></div>
+        <div className="form-notice"><ShieldCheck size={16} /><span>Le XML utilise le profil générique <code>urn:cen.eu:en16931:2017</code>. La CI valide huit fixtures avec les XSD et le Schematron officiels ; votre document et l’acceptation PDP restent à faire valider. Le PDF actuel n’est pas un Factur-X.</span></div>
       </Card>
       <Card className="einvoice-pdp-card">
         <div className="card-header"><div><h2>Cycle de vie PDP manuel</h2><p>Déclarez une étape réellement constatée sur votre plateforme.</p></div><Badge tone="info">Déclaratif</Badge></div>

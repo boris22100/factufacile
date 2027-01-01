@@ -113,8 +113,10 @@ export const validateEInvoice = (document: BusinessDocument, seller: Company, cu
   if (invalidPayment || totals.paid > totals.total + 0.001) check('invoice-payments', 'Paiements et solde', 'error', 'Les paiements doivent être positifs ou nuls et ne peuvent pas dépasser le total TTC.');
   else check('invoice-payments', 'Paiements et solde', 'passed', totals.paid > 0 ? `${money(totals.paid)} déjà payés · ${money(totals.due)} à payer.` : 'Aucun paiement déduit du montant à payer.');
 
-  if (!paymentCode(document.paymentMethod)) check('payment-means', 'Moyen de paiement', 'warning', 'Le moyen de paiement n’a pas de code CII associé dans ce socle ; mapping à valider avant transmission.');
-  check('payment-details', 'Coordonnées de règlement', 'warning', 'IBAN, BIC et référence de paiement ne sont pas déduits du compte comptable ; les compléter selon les besoins de la PDP.');
+  const paymentMeans = paymentCode(document.paymentMethod);
+  if (!paymentMeans) check('payment-means', 'Moyen de paiement', 'warning', 'Le moyen de paiement n’a pas de code CII associé dans ce socle ; il n’est pas sérialisé sans mapping validé.');
+  else check('payment-means', 'Moyen de paiement', 'warning', `Le code ${paymentMeans} est reconnu, mais le bloc de paiement n’est pas émis sans IBAN ou identifiant propriétaire modélisé.`);
+  check('payment-details', 'Coordonnées de règlement', 'warning', 'IBAN, BIC et référence de paiement ne sont pas modélisés ; aucun bloc SpecifiedTradeSettlementPaymentMeans incomplet n’est émis.');
   check('delivery-reference', 'Références métier complémentaires', 'warning', 'Référence acheteur, période de prestation et unité autre que C62 ne sont pas modélisées ; vérifier leur caractère requis.');
   check('external-validation', 'Validation externe obligatoire', 'warning', 'Aucun contrôle XSD, Schematron, PDF/A-3 ou test PDP n’est exécuté par ce générateur local.');
 
@@ -179,7 +181,7 @@ ${party.contact ? `              <ram:PersonName>${xmlEscape(party.contact)}</ra
               <ram:CityName>${xmlEscape(party.city)}</ram:CityName>
               <ram:CountryID>${xmlEscape(party.country)}</ram:CountryID>
             </ram:PostalTradeAddress>
-${validEmail(party.email) ? `            <ram:URIUniversalCommunication><ram:URIID schemeID="SMTP">${xmlEscape(party.email.trim())}</ram:URIID></ram:URIUniversalCommunication>\n` : ''}${party.vatNumber ? `            <ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${xmlEscape(party.vatNumber)}</ram:ID></ram:SpecifiedTaxRegistration>\n` : ''}          </ram:${tag}>`;
+${validEmail(party.email) ? `            <ram:URIUniversalCommunication><ram:URIID schemeID="EM">${xmlEscape(party.email.trim())}</ram:URIID></ram:URIUniversalCommunication>\n` : ''}${party.vatNumber ? `            <ram:SpecifiedTaxRegistration><ram:ID schemeID="VA">${xmlEscape(party.vatNumber)}</ram:ID></ram:SpecifiedTaxRegistration>\n` : ''}          </ram:${tag}>`;
 
 export const documentToCii = (document: BusinessDocument, seller: Company, customer?: Party, originDocument?: BusinessDocument) => {
   const validation = validateEInvoice(document, seller, customer, originDocument);
@@ -196,23 +198,22 @@ export const documentToCii = (document: BusinessDocument, seller: Company, custo
           <ram:AssociatedDocumentLineDocument><ram:LineID>${index + 1}</ram:LineID></ram:AssociatedDocumentLineDocument>
           <ram:SpecifiedTradeProduct><ram:Name>${xmlEscape(line.description)}</ram:Name></ram:SpecifiedTradeProduct>
           <ram:SpecifiedLineTradeAgreement>
-            <ram:NetPriceProductTradePrice><ram:ChargeAmount currencyID="EUR">${money(line.unitPrice)}</ram:ChargeAmount></ram:NetPriceProductTradePrice>
+            <ram:NetPriceProductTradePrice><ram:ChargeAmount>${money(line.unitPrice)}</ram:ChargeAmount></ram:NetPriceProductTradePrice>
           </ram:SpecifiedLineTradeAgreement>
           <ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="C62">${xmlEscape(line.quantity)}</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
           <ram:SpecifiedLineTradeSettlement>
             <ram:ApplicableTradeTax><ram:TypeCode>VAT</ram:TypeCode>${reason ? `<ram:ExemptionReason>${xmlEscape(reason)}</ram:ExemptionReason>` : ''}<ram:CategoryCode>${category}</ram:CategoryCode><ram:RateApplicablePercent>${xmlEscape(line.vatRate)}</ram:RateApplicablePercent></ram:ApplicableTradeTax>
-            <ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount currencyID="EUR">${money(totals.lineAmounts[index])}</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation>
+            <ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>${money(totals.lineAmounts[index])}</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation>
           </ram:SpecifiedLineTradeSettlement>
         </ram:IncludedSupplyChainTradeLineItem>`;
   }).join('\n');
   const taxes = totals.taxes.map((tax) => `        <ram:ApplicableTradeTax>
-          <ram:CalculatedAmount currencyID="EUR">${money(tax.amount)}</ram:CalculatedAmount>
+          <ram:CalculatedAmount>${money(tax.amount)}</ram:CalculatedAmount>
           <ram:TypeCode>VAT</ram:TypeCode>
-${tax.exemptionReason ? `          <ram:ExemptionReason>${xmlEscape(tax.exemptionReason)}</ram:ExemptionReason>\n` : ''}          <ram:BasisAmount currencyID="EUR">${money(tax.basis)}</ram:BasisAmount>
+${tax.exemptionReason ? `          <ram:ExemptionReason>${xmlEscape(tax.exemptionReason)}</ram:ExemptionReason>\n` : ''}          <ram:BasisAmount>${money(tax.basis)}</ram:BasisAmount>
           <ram:CategoryCode>${tax.category}</ram:CategoryCode>
           <ram:RateApplicablePercent>${xmlEscape(tax.rate)}</ram:RateApplicablePercent>
         </ram:ApplicableTradeTax>`).join('\n');
-  const means = paymentCode(document.paymentMethod);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100" xmlns:qdt="urn:un:unece:uncefact:data:standard:QualifiedDataType:100">
   <rsm:ExchangedDocumentContext>
@@ -230,16 +231,17 @@ ${lines}
 ${partyXml('SellerTradeParty', sellerData, true)}
 ${partyXml('BuyerTradeParty', buyerData, false)}
     </ram:ApplicableHeaderTradeAgreement>
+    <ram:ApplicableHeaderTradeDelivery/>
     <ram:ApplicableHeaderTradeSettlement>
       <ram:InvoiceCurrencyCode>EUR</ram:InvoiceCurrencyCode>
-${means ? `      <ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>${means}</ram:TypeCode></ram:SpecifiedTradeSettlementPaymentMeans>\n` : ''}${taxes}
+${taxes}
       <ram:SpecifiedTradePaymentTerms><ram:DueDateDateTime><udt:DateTimeString format="102">${xmlEscape(document.dueDate.replaceAll('-', ''))}</udt:DateTimeString></ram:DueDateDateTime></ram:SpecifiedTradePaymentTerms>
       <ram:SpecifiedTradeSettlementHeaderMonetarySummation>
-        <ram:LineTotalAmount currencyID="EUR">${money(totals.subtotal)}</ram:LineTotalAmount>
-        <ram:TaxBasisTotalAmount currencyID="EUR">${money(totals.subtotal)}</ram:TaxBasisTotalAmount>
+        <ram:LineTotalAmount>${money(totals.subtotal)}</ram:LineTotalAmount>
+        <ram:TaxBasisTotalAmount>${money(totals.subtotal)}</ram:TaxBasisTotalAmount>
         <ram:TaxTotalAmount currencyID="EUR">${money(totals.vat)}</ram:TaxTotalAmount>
-        <ram:GrandTotalAmount currencyID="EUR">${money(totals.total)}</ram:GrandTotalAmount>
-${totals.paid > 0 ? `        <ram:PaidAmount currencyID="EUR">${money(totals.paid)}</ram:PaidAmount>\n` : ''}        <ram:DuePayableAmount currencyID="EUR">${money(totals.due)}</ram:DuePayableAmount>
+        <ram:GrandTotalAmount>${money(totals.total)}</ram:GrandTotalAmount>
+${totals.paid > 0 ? `        <ram:TotalPrepaidAmount>${money(totals.paid)}</ram:TotalPrepaidAmount>\n` : ''}        <ram:DuePayableAmount>${money(totals.due)}</ram:DuePayableAmount>
       </ram:SpecifiedTradeSettlementHeaderMonetarySummation>
 ${document.kind === 'credit' && originDocument ? `      <ram:InvoiceReferencedDocument>\n        <ram:IssuerAssignedID>${xmlEscape(originDocument.number)}</ram:IssuerAssignedID>\n        <ram:FormattedIssueDateTime><qdt:DateTimeString format="102">${xmlEscape(originDocument.issueDate.replaceAll('-', ''))}</qdt:DateTimeString></ram:FormattedIssueDateTime>\n      </ram:InvoiceReferencedDocument>\n` : ''}    </ram:ApplicableHeaderTradeSettlement>
   </rsm:SupplyChainTradeTransaction>

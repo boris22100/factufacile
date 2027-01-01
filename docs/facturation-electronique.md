@@ -13,11 +13,19 @@ Cette version ne certifie **ni la conformité EN 16931, ni la conformité Factur
 
 ## Ce qui n’est pas encore produit
 
-- Le XML n’est validé ni par un XSD D16B, ni par un Schematron EN 16931 dans l’application.
+- Dans le navigateur, le XML n’est pas validé par un XSD D16B ou un Schematron EN 16931 au moment du téléchargement. La CI valide en revanche huit fixtures avec les deux contrôles officiels, comme décrit ci-dessous.
 - Le PDF FactuFacile actuel reste un PDF 1.4 : il n’a pas de sortie PDF/A-3, de métadonnées XMP Factur-X, de fontes incorporées selon le profil requis ni de pièce jointe CII. **Il ne doit pas être renommé ou présenté comme un Factur-X.**
 - L’export UBL existant est un autre fichier de travail. UBL seul n’est pas un PDF Factur-X.
 - Aucune connexion à un annuaire ou à une PDP, aucune signature, aucune transmission et aucun accusé automatique ne sont implémentés.
 - L’archivage à valeur probante et les règles juridiques propres à chaque cas restent à faire valider.
+
+## Validation officielle en CI
+
+Le job **CII XSD & Schematron** génère huit fixtures avec le vrai générateur, puis les valide avec les **XSD UN/CEFACT D16B** et le **Schematron EN 16931 CII**. Les cas couvrent la facture standard, les TVA mixtes, `E`, `AE`, plusieurs motifs, un avoir référencé, un paiement partiel et l’absence d’e-mail.
+
+Les artefacts officiels sont figés au commit `b5c0b205b7894d4ee93c9570d0f45910e9620de2`, avec leurs empreintes SHA-256 vérifiées avant le run. VEFA Validator est épinglé par digest et son conteneur fonctionne sans réseau. Le script `bash validation/cii/validate.sh` rejoue les mêmes contrôles localement avec Docker. Les versions, licences, cas et limites sont détaillés dans le [guide de validation CII](../validation/cii/README.md).
+
+Ces résultats prouvent que les fixtures passent les deux contrôles à un instant donné. Ils ne certifient ni tous les documents possibles, ni un profil CIUS/PDP, ni un Factur-X. Chaque document réel reste à valider avec les règles de la PDP choisie.
 
 ## Préparer une facture ou un avoir
 
@@ -52,7 +60,7 @@ Les anciennes lignes à TVA positive sans catégorie stockée sont traitées com
 
 ### Avertissements à traiter avec la PDP
 
-Les contrôles signalent notamment les contacts incomplets, l’absence de mapping du moyen de paiement, les coordonnées IBAN/BIC non déduites du compte comptable, la référence acheteur, la période de prestation et l’unité `C62` utilisée par défaut. Les catégories autres que `S`, `E` et `AE` ne sont pas modélisées. Ces avertissements et limites ne constituent pas une validation métier.
+Les contrôles signalent notamment les contacts incomplets, l’absence de mapping du moyen de paiement, les coordonnées IBAN/BIC non modélisées — aucun bloc de paiement incomplet n’est émis —, la référence acheteur, la période de prestation et l’unité `C62` utilisée par défaut. Les catégories autres que `S`, `E` et `AE` ne sont pas modélisées. Ces avertissements et limites ne constituent pas une validation métier.
 
 ## Déclarer le cycle de vie PDP
 
@@ -96,7 +104,7 @@ Le nom saisi dans **Paramètres PDP** est seulement un repère métier. Aucun id
 ## Validations externes avant production
 
 1. Choisir la version CII et le profil exact exigés par la PDP.
-2. Valider le XML avec les XSD et Schematrons correspondants, puis tester les cas de TVA, avoirs, paiements et rejets.
+2. Valider chaque XML métier avec les XSD et Schematrons correspondants à la PDP, en complément des fixtures contrôlées en CI, puis tester les cas de TVA, avoirs, paiements et rejets.
 3. Tester le routage et le cycle de vie sur l’environnement de test de la PDP, sans données clients réelles.
 4. Faire revoir les mentions et les cas particuliers par un expert-comptable ou un conseil.
 5. Traiter le PDF/A-3 comme un chantier séparé : fontes, intention de sortie colorimétrique, XMP, pièce jointe CII, relation AFRelationship et validation par des outils spécialisés.
@@ -104,4 +112,4 @@ Le nom saisi dans **Paramètres PDP** est seulement un repère métier. Aucun id
 
 ## Vérifications intégrées
 
-Les tests unitaires couvrent les catégories `S`/`E`/`AE`, les motifs, les totaux groupés, les références d’avoir, la génération CII/UBL, le PDF, l’échappement XML, les paiements partiels, les arrondis et le rapport. Les tests HTTP démarrent uniquement sur `127.0.0.1` et vérifient les acceptations/rejets de l’API ainsi que la protection de la facture d’origine. Les tests PostgreSQL couvrent la migration idempotente, les contraintes, les valeurs par défaut et la restauration des nouveaux champs. La CI HTTP vérifie aussi le CSRF PDP, le refus d’un membre et l’historique dans le bootstrap. Aucun test n’envoie de facture à une PDP.
+Les tests unitaires couvrent les catégories `S`/`E`/`AE`, les motifs, les totaux groupés, les références d’avoir, la génération CII/UBL, le PDF, l’échappement XML, les paiements partiels, les arrondis et le rapport. Les tests HTTP démarrent uniquement sur `127.0.0.1` et vérifient les acceptations/rejets de l’API ainsi que la protection de la facture d’origine. Les tests PostgreSQL couvrent la migration idempotente, les contraintes, les valeurs par défaut et la restauration des nouveaux champs. La CI HTTP vérifie aussi le CSRF PDP, le refus d’un membre et l’historique dans le bootstrap. Le job **CII XSD & Schematron** valide huit fixtures avec les schémas officiels, sans réseau dans le conteneur. Aucun test n’envoie de facture à une PDP.
