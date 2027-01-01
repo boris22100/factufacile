@@ -16,7 +16,7 @@ Les mots de passe sont hashés avec `scrypt` et un sel aléatoire. Les sessions 
 
 ## Export PostgreSQL manuel
 
-Dans **Paramètres → Sauvegardes**, le propriétaire peut télécharger un JSON contenant les tables métier : entreprise et paramètres comptables, contacts, consentements, demandes RGPD, événements, documents, lignes, paiements, catalogue, exports et journaux d’audit.
+Dans **Paramètres → Sauvegardes**, le propriétaire peut télécharger un JSON contenant les tables métier : entreprise, préférences de notification et paramètres comptables, contacts, consentements, demandes RGPD, événements, documents, lignes, paiements, historique des relances, catalogue, exports et journaux d’audit.
 
 L’export utilise une transaction `REPEATABLE READ READ ONLY`. Les utilisateurs, hash de mots de passe et sessions ne sont jamais inclus. Le téléchargement manuel est en clair : le chiffrer avant de le conserver ou de le transmettre, dans un emplacement séparé de la base.
 
@@ -75,7 +75,7 @@ Avant toute restauration :
 
 Dans **Paramètres → Sauvegardes**, choisir un fichier JSON manuel ou un fichier `.enc` produit par le service automatisé. Pour un `.enc`, l’application utilise `BACKUP_ENCRYPTION_KEY` pour le déchiffrer en mémoire : aucun JSON en clair temporaire n’est créé. La session propriétaire et le jeton CSRF restent obligatoires.
 
-Le fichier doit provenir de FactuFacile et contenir exactement l’entreprise courante. Les colonnes inconnues, entreprises différentes et références clients/factures absentes sont refusées avant toute suppression. La taille du fichier est limitée à 25 Mo. Les anciennes sauvegardes sans les six colonnes de comptes et journaux sont acceptées avec les valeurs par défaut documentées dans le [guide des exports comptables](exports-comptables.md).
+Le fichier doit provenir de FactuFacile et contenir exactement l’entreprise courante. Les colonnes inconnues, entreprises différentes et références clients/factures absentes sont refusées avant toute suppression. La taille du fichier est limitée à 25 Mo. Les anciennes sauvegardes sans les colonnes de comptes, journaux ou préférences de notification sont acceptées avec les valeurs par défaut documentées dans les guides [Exports comptables](exports-comptables.md) et [Relances](relances.md). Celles sans la table `document_reminders` sont restaurées avec un historique de relances vide.
 
 ## Migration
 
@@ -85,11 +85,11 @@ Appliquer le schéma idempotent avant d’utiliser ces fonctions :
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
 ```
 
-Cette commande ajoute notamment `users`, `sessions`, les tables métier nécessaires aux sauvegardes et les colonnes `customer_account`, `sales_account`, `vat_account`, `bank_account`, `sales_journal` et `bank_journal`.
+Cette commande ajoute notamment `users`, `sessions`, les tables métier nécessaires aux sauvegardes, la table `document_reminders` et les colonnes `customer_account`, `sales_account`, `vat_account`, `bank_account`, `sales_journal`, `bank_journal`, `email_notifications` et `automatic_reminders`.
 
 ## Vérifications PostgreSQL réelles
 
-La CI démarre PostgreSQL 16 jetable et vérifie la migration d’une ancienne base, la double application du schéma, la restauration complète, le rollback SQL, les anciennes sauvegardes comptables, le fichier automatisé chiffré et son restauration HTTP avec cookie propriétaire et CSRF. Elle contrôle également l’écriture du conteneur non root dans le volume Docker.
+La CI démarre PostgreSQL 16 jetable et vérifie la migration d’une ancienne base, la double application du schéma, la restauration complète, le rollback SQL, les anciennes sauvegardes, le fichier automatisé chiffré et sa restauration HTTP avec cookie propriétaire et CSRF. Elle contrôle également l’écriture du conteneur non root dans le volume Docker, la déduplication des relances et le refus HTTP 403 lorsqu’un membre tente de modifier les préférences de notification.
 
 Pour exécuter les tests d’intégration localement :
 

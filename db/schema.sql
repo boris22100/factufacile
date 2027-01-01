@@ -28,6 +28,8 @@ CREATE TABLE IF NOT EXISTS companies (
   bank_account text NOT NULL DEFAULT '512000',
   sales_journal text NOT NULL DEFAULT 'VT',
   bank_journal text NOT NULL DEFAULT 'BQ',
+  email_notifications boolean NOT NULL DEFAULT false,
+  automatic_reminders boolean NOT NULL DEFAULT false,
   late_penalty text NOT NULL DEFAULT '',
   pdp text NOT NULL DEFAULT 'Non configurée',
   created_at timestamptz NOT NULL DEFAULT now(),
@@ -47,6 +49,8 @@ ALTER TABLE companies ADD COLUMN IF NOT EXISTS vat_account text NOT NULL DEFAULT
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS bank_account text NOT NULL DEFAULT '512000';
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS sales_journal text NOT NULL DEFAULT 'VT';
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS bank_journal text NOT NULL DEFAULT 'BQ';
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS email_notifications boolean NOT NULL DEFAULT false;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS automatic_reminders boolean NOT NULL DEFAULT false;
 ALTER TABLE companies DROP CONSTRAINT IF EXISTS companies_profile_check;
 ALTER TABLE companies ADD CONSTRAINT companies_profile_check CHECK (profile IN ('business', 'paramedical'));
 ALTER TABLE companies DROP CONSTRAINT IF EXISTS companies_retention_years_check;
@@ -161,6 +165,19 @@ CREATE TABLE IF NOT EXISTS document_payments (
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS document_reminders (
+  id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
+  document_id text NOT NULL UNIQUE REFERENCES documents(id) ON DELETE CASCADE,
+  recipient text NOT NULL DEFAULT '',
+  status text NOT NULL CHECK (status IN ('sending', 'sent', 'failed', 'skipped')),
+  error text NOT NULL DEFAULT '',
+  message_id text NOT NULL DEFAULT '',
+  attempted_at timestamptz NOT NULL DEFAULT now(),
+  sent_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS catalog_items (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -225,6 +242,7 @@ CREATE INDEX IF NOT EXISTS documents_company_issue_idx ON documents(company_id, 
 CREATE INDEX IF NOT EXISTS documents_party_idx ON documents(party_id);
 CREATE INDEX IF NOT EXISTS document_lines_document_idx ON document_lines(document_id, position);
 CREATE INDEX IF NOT EXISTS document_payments_document_idx ON document_payments(document_id, payment_date);
+CREATE INDEX IF NOT EXISTS document_reminders_attempt_idx ON document_reminders(attempted_at, status);
 CREATE INDEX IF NOT EXISTS catalog_items_company_idx ON catalog_items(company_id, active, name);
 CREATE INDEX IF NOT EXISTS users_company_email_idx ON users(company_id, email);
 CREATE INDEX IF NOT EXISTS sessions_user_expiry_idx ON sessions(user_id, expires_at);
@@ -245,6 +263,8 @@ DROP TRIGGER IF EXISTS events_touch ON events;
 CREATE TRIGGER events_touch BEFORE UPDATE ON events FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 DROP TRIGGER IF EXISTS documents_touch ON documents;
 CREATE TRIGGER documents_touch BEFORE UPDATE ON documents FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+DROP TRIGGER IF EXISTS document_reminders_touch ON document_reminders;
+CREATE TRIGGER document_reminders_touch BEFORE UPDATE ON document_reminders FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 DROP TRIGGER IF EXISTS catalog_items_touch ON catalog_items;
 CREATE TRIGGER catalog_items_touch BEFORE UPDATE ON catalog_items FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 DROP TRIGGER IF EXISTS users_touch ON users;

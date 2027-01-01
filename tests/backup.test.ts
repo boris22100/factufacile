@@ -14,6 +14,7 @@ const makePayload = (): BackupPayload => {
   tables.documents = [row('documents', 'doc-1', { company_id: 'default', party_id: 'party-1' })];
   tables.document_lines = [row('document_lines', 'line-1', { document_id: 'doc-1' })];
   tables.document_payments = [row('document_payments', 'payment-1', { document_id: 'doc-1' })];
+  tables.document_reminders = [row('document_reminders', 'reminder-1', { document_id: 'doc-1', status: 'sent' })];
   return { version: 1, format: 'postgresql', exportedAt: new Date().toISOString(), tables };
 };
 
@@ -22,10 +23,16 @@ describe('validation des sauvegardes', () => {
     expect(backupValidationError(makePayload())).toBe('');
   });
 
-  it('accepte une ancienne sauvegarde sans les paramètres comptables', () => {
+  it('accepte une ancienne sauvegarde sans les colonnes ajoutées', () => {
     const payload = makePayload();
-    for (const column of ['customer_account', 'sales_account', 'vat_account', 'bank_account', 'sales_journal', 'bank_journal']) delete payload.tables.companies[0][column];
+    for (const column of ['customer_account', 'sales_account', 'vat_account', 'bank_account', 'sales_journal', 'bank_journal', 'email_notifications', 'automatic_reminders']) delete payload.tables.companies[0][column];
     expect(backupValidationError(payload)).toBe('');
+  });
+  it('accepte une ancienne sauvegarde sans historique de relances', () => {
+    const payload = makePayload();
+    delete payload.tables.document_reminders;
+    expect(backupValidationError(payload)).toBe('');
+    expect(payload.tables.document_reminders).toBeUndefined();
   });
   it('refuse les colonnes inconnues et les changements d’entreprise', () => {
     const unknown = makePayload();
@@ -67,6 +74,7 @@ describe('restauration transactionnelle', () => {
     const counts = await restoreBackup(pool, makePayload());
     expect(counts.companies).toBe(1);
     expect(counts.document_payments).toBe(1);
+    expect(counts.document_reminders).toBe(1);
     expect(queries[0].text).toBe('BEGIN');
     expect(queries.some((query) => query.text.startsWith('DELETE FROM documents'))).toBe(true);
     expect(queries.some((query) => query.text.startsWith('INSERT INTO document_payments'))).toBe(true);
