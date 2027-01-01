@@ -185,6 +185,7 @@
   .catalog-picker { grid-template-columns: 1fr; }
   .audit-filters { grid-template-columns: 1fr; }
   .audit-refresh .button, .audit-pagination > div, .audit-pagination .button { width: 100%; }
+  .mfa-recovery-codes { grid-template-columns: 1fr; }
 }
 @media print {
   body { background: #fff; }

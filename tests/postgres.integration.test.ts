@@ -6,6 +6,9 @@ import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { createBackup, restoreBackup, type BackupPayload } from '../server/backup';
 import { listAuditLogs, recordAudit } from '../server/audit';
+import { MfaService } from '../server/mfa-service';
+import { createTotp } from '../server/mfa';
+import { hashPassword, verifyPassword } from '../server/auth';
 import { executeBackup } from '../server/backup-job';
 import { readBackupStatus, readEncryptedBackup } from '../server/backup-vault';
 import { runReminderBatch } from '../server/reminder-service';
@@ -142,6 +145,65 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     await restoreBackup(pool!, backup);
     const result = await query("SELECT customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal, email_notifications, automatic_reminders FROM companies WHERE id = 'default'");
     expect(result.rows[0]).toEqual({ customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ', email_notifications: false, automatic_reminders: false });
+  });
+
+  it('active le MFA, impose le deuxième facteur et conserve les récupérations hors sauvegarde', async () => {
+    await applySchema();
+    await query(seedSql);
+    await query("INSERT INTO users (id, company_id, name, email, password_hash, role) VALUES ('user-1', 'default', 'Propriétaire', 'owner@example.test', 'hash-de-test', 'owner')");
+    const service = new MfaService(pool!, hashPassword, verifyPassword);
+    const user = { id: 'user-1', name: 'Propriétaire', email: 'owner@example.test', role: 'owner' as const, active: true };
+    const previousKey = process.env.MFA_CREDENTIALS_KEY;
+    process.env.MFA_CREDENTIALS_KEY = Buffer.alloc(32, 29).toString('base64');
+    try {
+      expect(await service.status('user-1')).toMatchObject({ enabled: false, pending: false });
+      const setup = await service.startEnrollment('user-1');
+      expect(setup.otpauthUrl).toContain(setup.secret);
+      expect(await service.status('user-1')).toMatchObject({ enabled: false, pending: true });
+      const stored = await query('SELECT ciphertext, iv, tag FROM user_mfa WHERE user_id = $1', ['user-1']);
+      expect(JSON.stringify(stored.rows[0])).not.toContain(setup.secret);
+      const pendingBackup = await jsonBackup();
+      expect(pendingBackup.tables.user_mfa).toBeUndefined();
+      expect(pendingBackup.tables.user_mfa_recovery).toBeUndefined();
+      expect(pendingBackup.tables.user_mfa_challenges).toBeUndefined();
+      expect(JSON.stringify(pendingBackup)).not.toContain(setup.secret);
+      expect(JSON.stringify(pendingBackup)).not.toContain(stored.rows[0].ciphertext);
+
+      await query("INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at) VALUES ('current-session', 'user-1', 'csrf-current', '2099-01-01T00:00:00Z'), ('other-session', 'user-1', 'csrf-other', '2099-01-01T00:00:00Z')");
+      const recoveryCodes = await service.confirmEnrollment('user-1', createTotp(setup.secret), 'current-session');
+      expect(recoveryCodes).toHaveLength(8);
+      expect((await query('SELECT token_hash FROM sessions WHERE user_id = $1', ['user-1'])).rows).toEqual([{ token_hash: 'current-session' }]);
+      expect(await service.status('user-1')).toMatchObject({ enabled: true, recoveryRemaining: 8 });
+      await expect(service.startEnrollment('user-1')).rejects.toThrow(/Désactivez le MFA actuel/);
+      const enabledBackup = await jsonBackup();
+      await restoreBackup(pool!, enabledBackup, 'user-1');
+      expect(await service.status('user-1')).toMatchObject({ enabled: true, recoveryRemaining: 8 });
+
+      const invalid = await service.beginLogin(user);
+      expect(invalid.required).toBe(true);
+      for (let attempt = 1; attempt <= 5; attempt += 1) {
+        await expect(service.completeLogin(invalid.token!, 'abc')).rejects.toMatchObject({ status: attempt === 5 ? 429 : 401 });
+      }
+      const totpChallenge = await service.beginLogin(user);
+      expect((await service.completeLogin(totpChallenge.token!, createTotp(setup.secret))).id).toBe('user-1');
+
+      delete process.env.MFA_CREDENTIALS_KEY;
+      const recoveryChallenge = await service.beginLogin(user);
+      expect((await service.completeLogin(recoveryChallenge.token!, recoveryCodes[0])).id).toBe('user-1');
+      expect(await service.status('user-1')).toMatchObject({ recoveryRemaining: 7 });
+      const reuse = await service.beginLogin(user);
+      await expect(service.completeLogin(reuse.token!, recoveryCodes[0])).rejects.toThrow(/invalide/);
+      await query("INSERT INTO sessions (token_hash, user_id, csrf_token, expires_at) VALUES ('other-session-2', 'user-1', 'csrf-other-2', '2099-01-01T00:00:00Z')");
+      await service.disable('user-1', recoveryCodes[1], 'current-session');
+      expect((await query('SELECT token_hash FROM sessions WHERE user_id = $1', ['user-1'])).rows).toEqual([{ token_hash: 'current-session' }]);
+      expect(await service.status('user-1')).toMatchObject({ enabled: false, pending: false, recoveryRemaining: 0 });
+      expect(await service.beginLogin(user)).toEqual({ required: false });
+      const events = await query("SELECT DISTINCT action FROM audit_logs WHERE action LIKE 'mfa_%'");
+      expect(events.rows.map((row) => row.action)).toEqual(expect.arrayContaining(['mfa_enable', 'mfa_login', 'mfa_login_failed', 'mfa_recovery_used', 'mfa_disable']));
+    } finally {
+      if (previousKey === undefined) delete process.env.MFA_CREDENTIALS_KEY;
+      else process.env.MFA_CREDENTIALS_KEY = previousKey;
+    }
   });
 
   it('filtre le journal par acteur et préserve son historique pendant une restauration', async () => {

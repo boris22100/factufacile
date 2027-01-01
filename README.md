@@ -41,13 +41,13 @@ Le propriétaire configure ensuite **Paramètres → Préférences → Serveur S
 
 ## Comptes et sauvegardes
 
-En production, l’authentification est obligatoire par défaut. Le premier lancement propose la création du compte propriétaire, puis la connexion par e-mail et mot de passe. Les rôles owner, member et readonly, les sessions HTTP-only et la protection CSRF sont documentés dans le [guide Comptes et sauvegardes](docs/auth-backup.md). Le propriétaire consulte dans **Paramètres → Journal d’audit** les connexions et actions sensibles, avec filtres et pagination ; les secrets sont masqués et les restaurations conservent l’historique local.
+En production, l’authentification est obligatoire par défaut. Le premier lancement propose la création du compte propriétaire, puis la connexion par e-mail et mot de passe. Les rôles owner, member et readonly, les sessions HTTP-only et la protection CSRF sont documentés dans le [guide Comptes et sauvegardes](docs/auth-backup.md). Le propriétaire consulte dans **Paramètres → Journal d’audit** les connexions et actions sensibles, avec filtres et pagination ; les secrets sont masqués et les restaurations conservent l’historique local. Un MFA TOTP facultatif, avec codes de récupération et clé `MFA_CREDENTIALS_KEY` dédiée, peut être activé dans **Paramètres → Sécurité**.
 
 ## Docker Compose
 
 Prérequis : Docker Compose, une image FactuFacile préconstruite et PostgreSQL externe.
 
-1. Copier `.env.example` vers `.env`, puis renseigner `FACTUFACILE_IMAGE`, `DATABASE_URL` et `BACKUP_ENCRYPTION_KEY` avec une clé aléatoire base64 de 32 octets.
+1. Copier `.env.example` vers `.env`, puis renseigner `FACTUFACILE_IMAGE`, `DATABASE_URL` et `BACKUP_ENCRYPTION_KEY` avec une clé aléatoire base64 de 32 octets. Ajouter `MFA_CREDENTIALS_KEY` uniquement si vous activez le MFA propriétaire.
 2. Initialiser ou mettre à jour la base avec `db/schema.sql` et `psql` (script idempotent). Adapter `db/seed.sql` avant d’utiliser des données de démonstration.
 3. Avec l’image GHCR privée, s’authentifier puis démarrer :
 
