@@ -1,0 +1,96 @@
+# Socle local Factur-X / PDP
+
+## Statut honnête de cette version
+
+FactuFacile fournit maintenant un **socle de préparation local** dans **Conformité → Facturation électronique** :
+
+- des contrôles ciblés inspirés du socle EN 16931 ;
+- un XML **CII D16B de travail** utilisant `urn:cen.eu:en16931:2017` ;
+- un rapport JSON des contrôles, des totaux, des avertissements et des validations externes restant à faire ;
+- un historique de statuts PDP **déclarés manuellement** par le propriétaire.
+
+Cette version ne certifie **ni la conformité EN 16931, ni la conformité Factur-X, ni l’acceptation par une PDP**. Le bouton « CII générable » signifie seulement qu’aucun des contrôles bloquants locaux ne détecte d’erreur.
+
+## Ce qui n’est pas encore produit
+
+- Le XML n’est validé ni par un XSD D16B, ni par un Schematron EN 16931 dans l’application.
+- Le PDF FactuFacile actuel reste un PDF 1.4 : il n’a pas de sortie PDF/A-3, de métadonnées XMP Factur-X, de fontes incorporées selon le profil requis ni de pièce jointe CII. **Il ne doit pas être renommé ou présenté comme un Factur-X.**
+- L’export UBL existant est un autre fichier de travail. UBL seul n’est pas un PDF Factur-X.
+- Aucune connexion à un annuaire ou à une PDP, aucune signature, aucune transmission et aucun accusé automatique ne sont implémentés.
+- L’archivage à valeur probante et les règles juridiques propres à chaque cas restent à faire valider.
+
+## Préparer une facture
+
+1. Compléter la raison sociale, l’adresse, le SIREN ou SIRET et, lorsque la TVA s’applique, le numéro de TVA du vendeur dans **Paramètres**.
+2. Relier la facture à une fiche client avec nom, adresse, pays et SIREN ou SIRET. Le routage B2B préparé exige cet identifiant client.
+3. Émettre la facture ou l’avoir : les devis et brouillons sont bloqués.
+4. Ouvrir **Conformité → Facturation électronique → Préparation CII locale** et sélectionner la pièce.
+5. Corriger toutes les erreurs. Télécharger ensuite le XML CII et le rapport JSON, puis les faire valider par la PDP et le conseil compétent avant tout usage réel.
+
+### Contrôles bloquants locaux
+
+- type 380 pour une facture et 381 pour un avoir, hors brouillon ;
+- numéro, dates ISO valides et échéance postérieure ou égale à l’émission ;
+- identité, adresse et identifiant légal des deux parties ;
+- forme française du numéro de TVA lorsque renseigné, sans validation de sa clé ;
+- lignes non vides, quantités positives, prix unitaires et taux pris en charge ;
+- réconciliation des arrondis de lignes, des bases de TVA, des totaux HT/TVA/TTC et des paiements ;
+- solde à payer cohérent avec les paiements partiels.
+
+Une ligne à **0 % est bloquée** tant que sa catégorie de TVA et son motif d’exonération ne sont pas modélisés. L’application ne doit pas inventer une mention comme « TVA non applicable, article 293 B du CGI ».
+
+### Avertissements à traiter avec la PDP
+
+Les contrôles signalent notamment les contacts incomplets, l’absence de mapping du moyen de paiement, les coordonnées IBAN/BIC non déduites du compte comptable, la facture d’origine d’un avoir, la référence acheteur, la période de prestation et l’unité `C62` utilisée par défaut. Ces avertissements ne constituent pas une validation métier.
+
+## Déclarer le cycle de vie PDP
+
+Une étape n’est enregistrée qu’après une action **réellement constatée hors de FactuFacile**. L’enregistrement dans FactuFacile ne déclenche aucun réseau et ne confirme pas que l’événement a eu lieu.
+
+| Statut | Signification déclarée | Champ supplémentaire requis |
+| --- | --- | --- |
+| `prepared` | Préparation locale déclarée | aucun |
+| `transmitted` | Transmission PDP déclarée | référence PDP |
+| `acknowledged` | Accusé PDP déclaré | référence PDP |
+| `rejected` | Rejet PDP déclaré | motif |
+| `received` | Réception client déclarée | aucun |
+| `refused` | Refus client déclaré | motif |
+| `cancelled` | Annulation déclarée | motif |
+
+La date `occurredAt` correspond à l’événement constaté ; `recordedAt` est ajoutée au moment de sa saisie. La date ne peut pas être dans le futur de plus de cinq minutes ni précéder la date d’émission. Les références sont limitées à 160 caractères et les notes à 1 000. Ne saisir aucun mot de passe, jeton ou secret dans ces champs.
+
+L’historique est **append-only dans l’application** : aucune route ne modifie ou ne supprime un événement. Pour corriger une déclaration, ajouter un nouvel événement daté plutôt que réécrire l’ancien. Le dernier événement trié par `occurredAt`, puis `recordedAt`, est présenté comme dernière déclaration. Ce tri et ces saisies humaines ne remplacent pas la machine à états officielle de la PDP.
+
+## Persistance et permissions
+
+- **Mode démo** : les déclarations sont validées avec les mêmes règles puis conservées dans le `localStorage` du navigateur. Elles ne sont ni centrales ni probantes.
+- **PostgreSQL** : les événements sont stockés dans `pdp_events` et inclus dans le bootstrap authentifié et les sauvegardes métier.
+- **Mutation** : `POST /api/documents/:id/pdp-events` exige le rôle `owner`, une session valide et le jeton CSRF. Un membre ou un compte readonly reçoit HTTP 403. PostgreSQL est obligatoire pour cette route.
+- **Audit** : chaque déclaration ajoute un événement `pdp_status_manual` avec l’acteur, le statut et la référence. La note libre n’est pas copiée dans le journal d’audit.
+- **Restauration** : l’historique PDP est supprimé puis réinséré avec les autres données métier depuis le fichier. Les anciennes sauvegardes sans `pdp_events` sont acceptées avec un historique vide. Le journal d’audit local conserve son comportement append-only existant.
+
+Exemple de corps avec des données fictives :
+
+```json
+{
+  "status": "transmitted",
+  "providerReference": "PDP-TEST-1",
+  "note": "Dépôt constaté sur le portail de test",
+  "occurredAt": "2026-12-28T10:00:00Z"
+}
+```
+
+Le nom saisi dans **Paramètres PDP** est seulement un repère métier. Aucun identifiant technique ou secret PDP n’est configuré dans cette version.
+
+## Validations externes avant production
+
+1. Choisir la version CII et le profil exact exigés par la PDP.
+2. Valider le XML avec les XSD et Schematrons correspondants, puis tester les cas de TVA, avoirs, paiements et rejets.
+3. Tester le routage et le cycle de vie sur l’environnement de test de la PDP, sans données clients réelles.
+4. Faire revoir les mentions et les cas particuliers par un expert-comptable ou un conseil.
+5. Traiter le PDF/A-3 comme un chantier séparé : fontes, intention de sortie colorimétrique, XMP, pièce jointe CII, relation AFRelationship et validation par des outils spécialisés.
+6. Seulement après ces validations, envisager une connexion PDP réelle avec des secrets côté serveur et une autorisation explicite.
+
+## Vérifications intégrées
+
+Les tests unitaires couvrent la génération CII, l’échappement XML, les avoirs, les TVA groupées, les paiements partiels, les arrondis incohérents, les blocs à 0 % et le contenu du rapport. Les tests PostgreSQL couvrent la migration, les déclarations, les contraintes, l’audit et la restauration. La CI HTTP vérifie aussi le CSRF, le refus d’un membre et la présence de l’historique dans le bootstrap. Aucun test n’envoie de facture à une PDP.

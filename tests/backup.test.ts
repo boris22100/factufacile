@@ -15,6 +15,7 @@ const makePayload = (): BackupPayload => {
   tables.document_lines = [row('document_lines', 'line-1', { document_id: 'doc-1' })];
   tables.document_payments = [row('document_payments', 'payment-1', { document_id: 'doc-1' })];
   tables.document_reminders = [row('document_reminders', 'reminder-1', { document_id: 'doc-1', status: 'sent' })];
+  tables.pdp_events = [row('pdp_events', 'pdp-1', { company_id: 'default', document_id: 'doc-1', status: 'transmitted' })];
   return { version: 1, format: 'postgresql', exportedAt: new Date().toISOString(), tables };
 };
 
@@ -33,6 +34,11 @@ describe('validation des sauvegardes', () => {
     delete payload.tables.document_reminders;
     expect(backupValidationError(payload)).toBe('');
     expect(payload.tables.document_reminders).toBeUndefined();
+  });
+  it('accepte une ancienne sauvegarde sans historique PDP', () => {
+    const payload = makePayload();
+    delete payload.tables.pdp_events;
+    expect(backupValidationError(payload)).toBe('');
   });
   it('refuse les colonnes inconnues et les changements d’entreprise', () => {
     const unknown = makePayload();
@@ -75,6 +81,7 @@ describe('restauration transactionnelle', () => {
     expect(counts.companies).toBe(1);
     expect(counts.document_payments).toBe(1);
     expect(counts.document_reminders).toBe(1);
+    expect(counts.pdp_events).toBe(1);
     expect(queries[0].text).toBe('BEGIN');
     expect(queries.some((query) => query.text.startsWith('DELETE FROM documents'))).toBe(true);
     expect(queries.some((query) => query.text.startsWith('INSERT INTO document_payments'))).toBe(true);

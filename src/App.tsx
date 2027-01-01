@@ -17,8 +17,9 @@ import Settings from './pages/Settings';
 import { demoData } from './data';
 import { createId } from './lib/utils';
 import { apiFetch, setCsrfToken } from './lib/api';
+import { normalizePdpEventInput } from './lib/pdp';
 import { getPageLabels, isParamedical, normalizeAppData, normalizeCompany, partyPage } from './lib/workspace';
-import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentKind, EventKind, ExportRecord, PageId, Party, PartyKind, PublicUser, TabItem, TabOrientation, Theme } from './types';
+import type { AppData, BusinessDocument, CalendarEvent, CatalogItem, Company, DocumentKind, EventKind, ExportRecord, PageId, Party, PartyKind, PdpEvent, PdpEventInput, PublicUser, TabItem, TabOrientation, Theme } from './types';
 import './styles.css';
 import './styles-pages.css';
 import './styles-responsive.css';
@@ -252,6 +253,26 @@ export default function App() {
     setData((current) => ({ ...current, company: nextCompany }));
     void apiSend('/api/company', 'PUT', nextCompany);
   };
+  const recordPdpEvent = async (documentId: string, input: PdpEventInput): Promise<PdpEvent> => {
+    if (auth.required && auth.user?.role !== 'owner') throw new Error('Seul le propriétaire peut déclarer une étape PDP.');
+    const normalized = normalizePdpEventInput(input);
+    const document = data.documents.find((item) => item.id === documentId);
+    if (!document) throw new Error('Facture introuvable.');
+    if (document.kind === 'quote') throw new Error('Un devis ne peut pas avoir de cycle de vie PDP.');
+    if (document.status === 'Brouillon') throw new Error('Émettez la facture avant de déclarer une étape PDP.');
+    if (normalized.occurredAt.slice(0, 10) < document.issueDate) throw new Error('L’événement PDP ne peut pas précéder la date d’émission de la facture.');
+    if (connection === 'PostgreSQL') {
+      const response = await apiFetch(`/api/documents/${encodeURIComponent(documentId)}/pdp-events`, { method: 'POST', body: JSON.stringify(normalized) });
+      const result = await response.json().catch(() => null) as PdpEvent | { error?: string } | null;
+      if (!response.ok || !result || !('id' in result)) throw new Error(result && 'error' in result ? result.error : 'La déclaration PDP n’a pas pu être enregistrée.');
+      const event = result as PdpEvent;
+      setData((current) => ({ ...current, pdpEvents: [event, ...(current.pdpEvents ?? []).filter((item) => item.id !== event.id)] }));
+      return event;
+    }
+    const event: PdpEvent = { id: createId('pdp'), documentId, actor: auth.user?.id ?? 'local', ...normalized, recordedAt: new Date().toISOString() };
+    setData((current) => ({ ...current, pdpEvents: [event, ...(current.pdpEvents ?? []).filter((item) => item.id !== event.id)] }));
+    return event;
+  };
   const completeSetup = async (company: Company, keepDemoData: boolean) => {
     setSetupError('');
     const nextCompany = normalizeCompany({ ...company, setupCompleted: true });
@@ -277,6 +298,7 @@ export default function App() {
       documents: keepDemoData ? current.documents : [],
       catalog: keepDemoData ? current.catalog : [],
       exports: keepDemoData ? current.exports : [],
+      pdpEvents: keepDemoData ? current.pdpEvents : [],
     }));
     setTabs([{ id: 'dashboard', label: getPageLabels(nextCompany).dashboard, icon: 'dashboard' }]);
     setActivePage('dashboard');
@@ -309,7 +331,7 @@ export default function App() {
   else if (activePage === 'catalog') pageContent = <Catalog data={data} onAdd={() => setModal({ type: 'catalog' })} onEdit={(item) => setModal({ type: 'catalog', item })} />;
   else if (activePage === 'invoices') pageContent = <Invoices data={data} selectedId={selectedDocumentId} onNew={(kind) => setModal({ type: 'document', kind })} onUpdate={updateDocument} onDelete={deleteDocument} onConvert={convertDocument} onClearSelection={() => setSelectedDocumentId('')} notify={notify} />;
   else if (activePage === 'exports') pageContent = <Exports data={data} onAddExport={addExport} notify={notify} onNavigateCompliance={() => navigate('compliance')} />;
-  else if (activePage === 'compliance') pageContent = <Compliance data={data} onUpdateCompany={updateCompany} notify={notify} />;
+  else if (activePage === 'compliance') pageContent = <Compliance data={data} onUpdateCompany={updateCompany} canManagePdp={!auth.required || auth.user?.role === 'owner'} pdpPersistent={connection === 'PostgreSQL'} onRecordPdpEvent={recordPdpEvent} notify={notify} />;
   else pageContent = <Settings data={data} theme={theme} orientation={orientation} connection={connection} authUser={auth.user} onTheme={setTheme} onOrientation={setOrientation} onSaveCompany={updateCompany} notify={notify} />;
 
   return <>

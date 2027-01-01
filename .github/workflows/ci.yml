@@ -140,7 +140,7 @@ jobs:
           node -e "const fs=require('fs');const dir='/tmp/factufacile-backup-job';const status=JSON.parse(fs.readFileSync(dir+'/status.json','utf8'));if(!status.lastSuccess||status.lastError||!status.file)process.exit(1);const raw=fs.readFileSync(dir+'/'+status.file,'utf8');if(raw.includes('Atelier Nova'))process.exit(1)"
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/factufacile_test
-      - name: Test encrypted restore API, reminder, SMTP, audit and MFA permissions
+      - name: Test encrypted restore API, reminder, SMTP, PDP, audit and MFA permissions
         run: |
           rm -f /tmp/factufacile-auth-cookies /tmp/factufacile-auth-setup.json /tmp/factufacile-restore-result.json /tmp/factufacile-restore-app.log
           DATABASE_URL="$TEST_DATABASE_URL" AUTH_REQUIRED=true ALLOW_DEMO_MODE=false BACKUP_ENCRYPTION_KEY=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8= SMTP_CREDENTIALS_KEY=ExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExM= MFA_CREDENTIALS_KEY=HR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0dHR0= FACTUFACILE_HOST=127.0.0.1 FACTUFACILE_PORT=3107 NODE_ENV=test node --import tsx server/index.ts >/tmp/factufacile-restore-app.log 2>&1 &
@@ -174,6 +174,13 @@ jobs:
           curl --fail --silent --cookie /tmp/factufacile-auth-cookies -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data '{"name":"Membre Test","email":"member@example.test","password":"MemberTest!2027","role":"member"}' http://127.0.0.1:3107/api/users >/dev/null
           curl --fail --silent --cookie-jar /tmp/factufacile-member-cookies -H 'Content-Type: application/json' --data '{"email":"member@example.test","password":"MemberTest!2027"}' http://127.0.0.1:3107/api/auth/login >/tmp/factufacile-member-login.json
           member_csrf=$(jq --exit-status --raw-output '.csrfToken' /tmp/factufacile-member-login.json)
+          curl --fail --silent --cookie /tmp/factufacile-auth-cookies -X POST -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data '{"status":"transmitted","providerReference":"PDP-TEST-1","note":"Déclaration de test","occurredAt":"2026-12-28T10:00:00Z"}' http://127.0.0.1:3107/api/documents/doc-1/pdp-events >/tmp/factufacile-pdp-event.json
+          jq --exit-status '.documentId == "doc-1" and .status == "transmitted" and .providerReference == "PDP-TEST-1" and (.actor | length > 0)' /tmp/factufacile-pdp-event.json >/dev/null
+          member_pdp_write=$(curl --silent --output /tmp/factufacile-member-pdp.json --write-out '%{http_code}' --cookie /tmp/factufacile-member-cookies -X POST -H "X-CSRF-Token: $member_csrf" -H 'Content-Type: application/json' --data '{"status":"prepared","occurredAt":"2026-12-28T10:00:00Z"}' http://127.0.0.1:3107/api/documents/doc-1/pdp-events)
+          test "$member_pdp_write" = 403
+          invalid_pdp_status=$(curl --silent --output /tmp/factufacile-invalid-pdp.json --write-out '%{http_code}' --cookie /tmp/factufacile-auth-cookies -X POST -H "X-CSRF-Token: $csrf" -H 'Content-Type: application/json' --data '{"status":"transmitted","occurredAt":"2026-12-28T10:00:00Z"}' http://127.0.0.1:3107/api/documents/doc-1/pdp-events)
+          test "$invalid_pdp_status" = 400
+          curl --fail --silent --cookie /tmp/factufacile-auth-cookies http://127.0.0.1:3107/api/bootstrap | jq --exit-status '(.pdpEvents | length) == 1 and .pdpEvents[0].status == "transmitted"' >/dev/null
           member_audit_status=$(curl --silent --output /tmp/factufacile-member-audit.json --write-out '%{http_code}' --cookie /tmp/factufacile-member-cookies http://127.0.0.1:3107/api/audit-logs)
           test "$member_audit_status" = 403
           member_mfa_status=$(curl --silent --output /tmp/factufacile-member-mfa.json --write-out '%{http_code}' --cookie /tmp/factufacile-member-cookies http://127.0.0.1:3107/api/auth/mfa/status)
@@ -198,6 +205,7 @@ jobs:
           curl --fail --silent --cookie /tmp/factufacile-auth-cookies 'http://127.0.0.1:3107/api/audit-logs?period=all&limit=100' >/tmp/factufacile-audit.json
           jq --exit-status '(.total >= 8) and ([.items[].action] | index("owner_setup") != null) and ([.items[].action] | index("login_failed") != null) and ([.items[].action] | index("update_smtp_settings") != null) and ([.items[] | select(.action == "update_smtp_settings") | .actorName] | index("Propriétaire Test") != null) and (tostring | contains("SmtpTest!2027") | not) and (tostring | contains("TestPostgres!2027") | not) and (tostring | contains("MemberTest!2027") | not)' /tmp/factufacile-audit.json >/dev/null
           curl --fail --silent --cookie /tmp/factufacile-auth-cookies 'http://127.0.0.1:3107/api/audit-logs?action=update_smtp_settings&period=all' | jq --exit-status '.total >= 1 and all(.items[]; .action == "update_smtp_settings")' >/dev/null
+          curl --fail --silent --cookie /tmp/factufacile-auth-cookies 'http://127.0.0.1:3107/api/audit-logs?action=pdp_status_manual&period=all' | jq --exit-status '.total == 1 and .items[0].payload.manual == true and .items[0].payload.providerReference == "PDP-TEST-1"' >/dev/null
           invalid_audit_status=$(curl --silent --output /tmp/factufacile-invalid-audit.json --write-out '%{http_code}' --cookie /tmp/factufacile-auth-cookies 'http://127.0.0.1:3107/api/audit-logs?period=365')
           test "$invalid_audit_status" = 400
           curl --fail --silent --cookie /tmp/factufacile-member-cookies -X POST -H "X-CSRF-Token: $member_csrf" http://127.0.0.1:3107/api/auth/logout >/dev/null

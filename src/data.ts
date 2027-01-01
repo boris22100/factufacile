@@ -106,6 +106,7 @@ export const demoData: AppData = {
     { id: 'export-1', name: 'FEC décembre 2026', format: 'FEC · CSV', date: '2026-12-29T18:20:00Z', status: 'Généré', size: '18 Ko' },
     { id: 'export-2', name: 'Ventes novembre 2026', format: 'CSV générique', date: '2026-11-30T17:45:00Z', status: 'Envoyé', size: '12 Ko' },
   ],
+  pdpEvents: [],
 };
 
 export const emptyCompany = demoData.company;

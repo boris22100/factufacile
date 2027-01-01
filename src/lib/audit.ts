@@ -17,6 +17,7 @@ const actionLabels: Record<string, string> = {
   backup_export: 'Sauvegarde exportée',
   restore: 'Restauration effectuée',
   export_download: 'Export FEC téléchargé',
+  pdp_status_manual: 'Statut PDP déclaré manuellement',
   setup: 'Paramétrage initial',
 };
 
@@ -30,6 +31,7 @@ const entityLabels: Record<string, string> = {
   event: 'Événement',
   document: 'Document',
   catalog_item: 'Catalogue',
+  pdp_event: 'Cycle de vie PDP',
 };
 
 const payloadLabels: Record<string, string> = {
@@ -47,6 +49,8 @@ const payloadLabels: Record<string, string> = {
   method: 'Méthode',
   attempts: 'Tentatives',
   mfa: 'MFA',
+  providerReference: 'Référence PDP',
+  manual: 'Déclaration manuelle',
 };
 
 export const formatAuditAction = (action: string, entityType: string) => {

@@ -336,6 +336,23 @@ dl { margin: 0; }
 .flow-arrow { position: absolute; top: 15px; right: -20px; color: var(--faint); }
 .flow-note { display: flex; align-items: flex-start; gap: 7px; padding: 10px 12px; color: var(--muted); font-size: 9px; line-height: 1.5; background: var(--surface-soft); border-radius: 6px; }
 .flow-note svg { flex: 0 0 auto; color: var(--blue); }
+.einvoice-workspace { margin-bottom: 16px; }
+.einvoice-workspace > .card { padding: 19px; }
+.einvoice-workspace-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 16px; margin-bottom: 16px; }
+.einvoice-preparation-card, .einvoice-pdp-card { min-width: 0; padding: 19px; }
+.einvoice-preparation-card > .field { margin-top: 16px; }
+.einvoice-total-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 13px 0; color: var(--muted); font-size: 10px; }
+.einvoice-total-line strong { margin-right: 12px; color: var(--text); font-size: 13px; }
+.einvoice-check-list { max-height: 360px; padding: 0; overflow-y: auto; }
+.check-list > div.failed > span { color: var(--red); background: var(--red-soft); }
+.einvoice-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.pdp-current-status { display: flex; align-items: flex-start; flex-direction: column; gap: 7px; padding: 12px; margin-top: 16px; background: var(--surface-soft); border-radius: 8px; }
+.pdp-current-status > span, .pdp-current-status > small { color: var(--muted); font-size: 9px; }
+.pdp-current-status > strong { font-size: 11px; }
+.pdp-note-input { min-height: 82px; resize: vertical; }
+.pdp-history-card { padding: 19px; }
+.pdp-history-note { max-width: 340px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.einvoice-download-hint { display: flex; align-items: center; gap: 7px; margin-top: 12px; color: var(--muted); font-size: 9px; }
 .compliance-two-col { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .compliance-two-col > .card { padding: 19px; }
 .pdp-form { display: flex; flex-direction: column; gap: 13px; margin-top: 18px; }

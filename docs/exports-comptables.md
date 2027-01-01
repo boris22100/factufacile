@@ -67,7 +67,7 @@ Il ne s’agit pas de connecteurs ni de formats certifiés par Sage, Cegid ou EB
 
 ### CSV générique et UBL
 
-Le CSV générique présente les documents hors brouillon de la période avec leurs totaux. L’export UBL permet de choisir une facture de la période. Il ne constitue pas à lui seul une Factur-X ou une transmission PDP.
+Le CSV générique présente les documents hors brouillon de la période avec leurs totaux. L’export UBL permet de choisir une facture de la période. Il ne constitue pas à lui seul une Factur-X ou une transmission PDP. Le XML CII de travail et le suivi manuel PDP sont disponibles dans **Conformité → Facturation électronique** ; voir le [guide Factur-X / PDP](facturation-electronique.md).
 
 ## Validation professionnelle et limites
 

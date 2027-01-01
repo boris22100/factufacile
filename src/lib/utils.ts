@@ -66,7 +66,7 @@ export const documentsToCsv = (documents: BusinessDocument[]) => {
 
 type UblParty = { name: string; email: string; vatNumber: string; address: string; postalCode: string; city: string };
 
-const xmlEscape = (value: string | number) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
+export const xmlEscape = (value: string | number) => String(value).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&apos;');
 
 export const documentToUbl = (document: BusinessDocument, seller: UblParty, customer?: UblParty) => {
   const totals = documentTotals(document);

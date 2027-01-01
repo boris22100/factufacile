@@ -42,7 +42,7 @@
   .format-card { padding: 15px; }
   .exports-bottom-grid { grid-template-columns: 1fr; }
   .compliance-score-grid { grid-template-columns: 1fr; }
-  .compliance-two-col { grid-template-columns: 1fr; }
+  .compliance-two-col, .einvoice-workspace-grid { grid-template-columns: 1fr; }
   .rgpd-grid { grid-template-columns: 1fr; }
   .settings-layout { grid-template-columns: 170px minmax(0, 1fr); }
 }
@@ -169,6 +169,7 @@
   .einvoice-flow { grid-template-columns: 1fr; }
   .einvoice-step { padding-left: 55px; align-items: flex-start; text-align: left; }
   .einvoice-step > span { position: absolute; left: 0; }
+  .einvoice-actions, .einvoice-actions .button { width: 100%; }
   .theme-options, .orientation-options { flex-direction: column; }
   .theme-options > button { justify-content: flex-start; }
   .orientation-options > button { flex-direction: row; justify-content: flex-start; }

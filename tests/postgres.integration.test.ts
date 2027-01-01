@@ -12,6 +12,7 @@ import { hashPassword, verifyPassword } from '../server/auth';
 import { executeBackup } from '../server/backup-job';
 import { readBackupStatus, readEncryptedBackup } from '../server/backup-vault';
 import { runReminderBatch } from '../server/reminder-service';
+import { recordPdpEvent } from '../server/pdp';
 import { deleteSmtpSettings, loadSmtpRuntimeConfig, saveSmtpSettings, testSmtpSettings } from '../server/smtp-settings';
 import type { SmtpMessage } from '../server/smtp';
 import { demoData } from '../src/data';
@@ -141,10 +142,38 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     const backup = await jsonBackup();
     for (const column of ['customer_account', 'sales_account', 'vat_account', 'bank_account', 'sales_journal', 'bank_journal', 'email_notifications', 'automatic_reminders']) delete backup.tables.companies[0][column];
     delete backup.tables.document_reminders;
+    delete backup.tables.pdp_events;
     delete backup.tables.smtp_settings;
     await restoreBackup(pool!, backup);
     const result = await query("SELECT customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal, email_notifications, automatic_reminders FROM companies WHERE id = 'default'");
     expect(result.rows[0]).toEqual({ customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ', email_notifications: false, automatic_reminders: false });
+  });
+
+  it('historise les déclarations PDP manuelles et les restaure sans transmission', async () => {
+    await applySchema();
+    await query(seedSql);
+    const first = await recordPdpEvent(pool!, 'doc-1', { status: 'transmitted', providerReference: 'PDP-TEST-1', note: 'Dépôt constaté sur le portail', occurredAt: '2026-12-28T10:00:00Z' }, 'user-1', new Date('2027-01-02T12:00:00Z'));
+    expect(first).toMatchObject({ documentId: 'doc-1', actor: 'user-1', status: 'transmitted', providerReference: 'PDP-TEST-1', recordedAt: '2027-01-02T12:00:00.000Z' });
+    await recordPdpEvent(pool!, 'doc-1', { status: 'acknowledged', providerReference: 'PDP-TEST-1', note: '', occurredAt: '2026-12-28T11:00:00Z' }, 'user-1', new Date('2027-01-02T12:01:00Z'));
+    await recordPdpEvent(pool!, 'doc-1', { status: 'rejected', providerReference: 'PDP-TEST-1', note: 'Montant contesté', occurredAt: '2026-12-28T12:00:00Z' }, 'user-1', new Date('2027-01-02T12:02:00Z'));
+    await expect(recordPdpEvent(pool!, 'doc-1', { status: 'transmitted', occurredAt: '2026-12-28T10:00:00Z' }, 'user-1', new Date('2027-01-02T12:00:00Z'))).rejects.toThrow(/référence PDP/);
+    await expect(recordPdpEvent(pool!, 'doc-1', { status: 'prepared', occurredAt: '2026-12-27T10:00:00Z' }, 'user-1', new Date('2027-01-02T12:00:00Z'))).rejects.toThrow(/précéder/);
+    await query("INSERT INTO documents (id, company_id, party_id, party_name, kind, number, issue_date, due_date, status, regime) VALUES ('doc-quote', 'default', 'party-1', 'Maison Lambert', 'quote', 'DEV-1', '2026-12-28', '2027-01-27', 'Envoyée', 'BIC'), ('doc-draft', 'default', 'party-1', 'Maison Lambert', 'invoice', 'FAC-DRAFT', '2026-12-28', '2027-01-27', 'Brouillon', 'BIC')");
+    await expect(recordPdpEvent(pool!, 'doc-quote', { status: 'prepared' }, 'user-1', new Date('2027-01-02T12:00:00Z'))).rejects.toThrow(/devis/);
+    await expect(recordPdpEvent(pool!, 'doc-draft', { status: 'prepared' }, 'user-1', new Date('2027-01-02T12:00:00Z'))).rejects.toThrow(/Émettez/);
+    const backup = await jsonBackup();
+    expect(backup.tables.pdp_events).toHaveLength(3);
+    await query('DELETE FROM pdp_events WHERE document_id = $1', ['doc-1']);
+    const counts = await restoreBackup(pool!, backup, 'user-1');
+    expect(counts.pdp_events).toBe(3);
+    const stored = await query("SELECT status, provider_reference, note FROM pdp_events WHERE document_id = 'doc-1' ORDER BY occurred_at");
+    expect(stored.rows).toEqual([
+      { status: 'transmitted', provider_reference: 'PDP-TEST-1', note: 'Dépôt constaté sur le portail' },
+      { status: 'acknowledged', provider_reference: 'PDP-TEST-1', note: '' },
+      { status: 'rejected', provider_reference: 'PDP-TEST-1', note: 'Montant contesté' },
+    ]);
+    const audits = await query("SELECT COUNT(*)::int AS count FROM audit_logs WHERE action = 'pdp_status_manual' AND entity_id = 'doc-1'");
+    expect(audits.rows[0].count).toBe(3);
   });
 
   it('active le MFA, impose le deuxième facteur et conserve les récupérations hors sauvegarde', async () => {
