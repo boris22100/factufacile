@@ -36,12 +36,13 @@ const definitions: TableDefinition[] = [
   definition('document_lines', columns(['id', 'document_id', 'position', 'description', 'quantity', 'unit_price', 'vat_rate']), 'document_lines t JOIN documents d ON d.id = t.document_id WHERE d.company_id = $1', 'DELETE FROM document_lines WHERE document_id IN (SELECT id FROM documents WHERE company_id = $1)'),
   definition('document_payments', columns(['id', 'document_id', 'amount', 'payment_date', 'method', 'reference', 'created_at']), 'document_payments t JOIN documents d ON d.id = t.document_id WHERE d.company_id = $1', 'DELETE FROM document_payments WHERE document_id IN (SELECT id FROM documents WHERE company_id = $1)'),
   definition('document_reminders', columns(['id', 'document_id', 'recipient', 'status', 'error', 'message_id', 'attempted_at', 'sent_at', 'created_at', 'updated_at']), 'document_reminders t JOIN documents d ON d.id = t.document_id WHERE d.company_id = $1', 'DELETE FROM document_reminders WHERE document_id IN (SELECT id FROM documents WHERE company_id = $1)'),
+  definition('smtp_settings', columns(['id', 'company_id', 'provider', 'host', 'port', 'secure', 'start_tls', 'username', 'from_address', 'from_name', 'helo_name', 'timeout_ms', 'enabled', 'created_at', 'updated_at']), 'smtp_settings t WHERE t.company_id = $1', 'DELETE FROM smtp_settings WHERE company_id = $1'),
   definition('catalog_items', columns(['id', 'company_id', 'name', 'description', 'kind', 'unit', 'unit_price', 'vat_rate', 'active', 'created_at', 'updated_at']), 'catalog_items t WHERE t.company_id = $1', 'DELETE FROM catalog_items WHERE company_id = $1'),
   definition('exports', columns(['id', 'company_id', 'name', 'format', 'status', 'size', 'created_at']), 'exports t WHERE t.company_id = $1', 'DELETE FROM exports WHERE company_id = $1'),
   definition('audit_logs', columns(['id', 'company_id', 'actor', 'action', 'entity_type', 'entity_id', 'payload', 'created_at']), 'audit_logs t WHERE t.company_id = $1', 'DELETE FROM audit_logs WHERE company_id = $1'),
 ];
 
-const deleteOrder = ['audit_logs', 'gdpr_requests', 'consent_records', 'document_reminders', 'document_payments', 'document_lines', 'documents', 'events', 'catalog_items', 'exports', 'parties'];
+const deleteOrder = ['audit_logs', 'gdpr_requests', 'consent_records', 'document_reminders', 'document_payments', 'document_lines', 'documents', 'events', 'catalog_items', 'exports', 'smtp_settings', 'parties'];
 
 const companyColumnDefaults: Row = {
   customer_account: '411000',
@@ -56,7 +57,7 @@ const companyColumnDefaults: Row = {
 
 export const listBackupTables = () => definitions.map((definition) => ({ name: definition.name, columns: [...definition.columns] }));
 
-const normalizeBackupTables = (payload: BackupPayload): BackupPayload => ({ ...payload, tables: { document_reminders: [], ...payload.tables } });
+const normalizeBackupTables = (payload: BackupPayload): BackupPayload => ({ ...payload, tables: { document_reminders: [], smtp_settings: [], ...payload.tables } });
 
 export const backupValidationError = (payload: BackupPayload) => {
   if (!payload || payload.version !== 1 || payload.format !== 'postgresql' || !payload.tables || typeof payload.tables !== 'object') return 'Format de sauvegarde invalide.';
@@ -134,6 +135,7 @@ export const restoreBackup = async (pool: Pool, payload: BackupPayload) => {
       for (const row of rows) await insertRow(client, definition, row);
       counts[definition.name] = rows.length;
     }
+    await client.query('UPDATE smtp_settings SET enabled = false WHERE company_id = $1', [companyId]);
     await client.query('INSERT INTO audit_logs (company_id, actor, action, entity_type, entity_id, payload) VALUES ($1, $2, $3, $4, $5, $6)', [companyId, 'api', 'restore', 'backup', 'all', JSON.stringify(counts)]);
     await client.query('COMMIT');
     return counts;

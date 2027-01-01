@@ -178,6 +178,33 @@ CREATE TABLE IF NOT EXISTS document_reminders (
   updated_at timestamptz NOT NULL DEFAULT now()
 );
 
+CREATE TABLE IF NOT EXISTS smtp_settings (
+  id text PRIMARY KEY DEFAULT 'default',
+  company_id text NOT NULL UNIQUE REFERENCES companies(id) ON DELETE CASCADE,
+  provider text NOT NULL DEFAULT 'custom' CHECK (provider IN ('gmail', 'brevo', 'custom')),
+  host text NOT NULL DEFAULT '',
+  port integer NOT NULL DEFAULT 587 CHECK (port BETWEEN 1 AND 65535),
+  secure boolean NOT NULL DEFAULT false,
+  start_tls boolean NOT NULL DEFAULT true,
+  username text NOT NULL DEFAULT '',
+  from_address text NOT NULL DEFAULT '',
+  from_name text NOT NULL DEFAULT 'FactuFacile',
+  helo_name text NOT NULL DEFAULT 'factufacile.local',
+  timeout_ms integer NOT NULL DEFAULT 15000 CHECK (timeout_ms BETWEEN 1000 AND 60000),
+  enabled boolean NOT NULL DEFAULT false,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS smtp_secrets (
+  company_id text PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+  ciphertext text NOT NULL,
+  iv text NOT NULL,
+  tag text NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS catalog_items (
   id text PRIMARY KEY DEFAULT gen_random_uuid()::text,
   company_id text NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -265,6 +292,10 @@ DROP TRIGGER IF EXISTS documents_touch ON documents;
 CREATE TRIGGER documents_touch BEFORE UPDATE ON documents FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 DROP TRIGGER IF EXISTS document_reminders_touch ON document_reminders;
 CREATE TRIGGER document_reminders_touch BEFORE UPDATE ON document_reminders FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+DROP TRIGGER IF EXISTS smtp_settings_touch ON smtp_settings;
+CREATE TRIGGER smtp_settings_touch BEFORE UPDATE ON smtp_settings FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
+DROP TRIGGER IF EXISTS smtp_secrets_touch ON smtp_secrets;
+CREATE TRIGGER smtp_secrets_touch BEFORE UPDATE ON smtp_secrets FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 DROP TRIGGER IF EXISTS catalog_items_touch ON catalog_items;
 CREATE TRIGGER catalog_items_touch BEFORE UPDATE ON catalog_items FOR EACH ROW EXECUTE FUNCTION touch_updated_at();
 DROP TRIGGER IF EXISTS users_touch ON users;

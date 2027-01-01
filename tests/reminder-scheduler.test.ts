@@ -1,9 +1,14 @@
 import type { Pool } from 'pg';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createReminderScheduler } from '../server/reminder-scheduler';
+import type { ReminderBatchResult } from '../server/reminder-service';
+import type { SmtpConfig } from '../server/smtp';
 
-const keys = ['REMINDER_SCHEDULER', 'REMINDER_INTERVAL_MINUTES', 'REMINDER_RETRY_MINUTES', 'SMTP_HOST', 'SMTP_PORT', 'SMTP_SECURE', 'SMTP_STARTTLS', 'SMTP_USER', 'SMTP_PASSWORD', 'SMTP_FROM', 'SMTP_FROM_NAME', 'SMTP_HELO_NAME', 'SMTP_TIMEOUT_MS', 'DATABASE_URL'];
+const keys = ['REMINDER_SCHEDULER', 'REMINDER_INTERVAL_MINUTES', 'REMINDER_RETRY_MINUTES', 'SMTP_PASSWORD', 'SMTP_CREDENTIALS_KEY', 'DATABASE_URL'];
 const original = Object.fromEntries(keys.map((key) => [key, process.env[key]]));
+const result: ReminderBatchResult = { disabled: false, eligible: 1, sent: 1, failed: 0, skipped: 0, alreadySent: 0 };
+const runner = async () => result;
+const config: SmtpConfig = { host: '127.0.0.1', port: 2525, secure: false, startTls: false, user: '', password: '', from: 'sender@example.test', fromName: 'FactuFacile', heloName: 'factufacile.local', timeoutMs: 15000 };
 
 afterEach(() => {
   for (const key of keys) {
@@ -13,36 +18,44 @@ afterEach(() => {
 });
 
 describe('planification des relances', () => {
-  it('reste désactivée par défaut sans toucher à la base', async () => {
+  it('reste désactivée par défaut sans charger la configuration', async () => {
     process.env.REMINDER_SCHEDULER = 'false';
-    const scheduler = createReminderScheduler({} as Pool);
+    const scheduler = createReminderScheduler({} as Pool, async () => { throw new Error('Ne doit pas être appelé'); }, runner);
     expect(scheduler.getStatus()).toMatchObject({ enabled: false, running: false, lastError: null });
     await scheduler.runOnce();
     scheduler.stop();
   });
 
-  it('signale une configuration dangereuse sans interrompre le démarrage', () => {
+  it('masque une configuration dangereuse et permet une correction ultérieure', async () => {
     process.env.REMINDER_SCHEDULER = 'true';
-    process.env.SMTP_HOST = 'smtp.example.com';
-    process.env.SMTP_STARTTLS = 'false';
-    process.env.SMTP_FROM = 'sender@example.test';
     process.env.SMTP_PASSWORD = 'secret-de-test';
-    const scheduler = createReminderScheduler({} as Pool);
+    let valid = false;
+    const scheduler = createReminderScheduler({} as Pool, async () => {
+      if (!valid) throw new Error('STARTTLS est requis pour secret-de-test');
+      return { config, secrets: ['secret-de-test'] };
+    }, runner);
+    await scheduler.runOnce();
     expect(scheduler.getStatus().enabled).toBe(false);
     expect(scheduler.getStatus().lastError).toContain('STARTTLS est requis');
     expect(scheduler.getStatus().lastError).not.toContain('secret-de-test');
+    valid = true;
+    await scheduler.runOnce();
+    expect(scheduler.getStatus()).toMatchObject({ enabled: true, lastError: null, lastResult: result });
     scheduler.stop();
   });
 
-  it('accepte une configuration loopback explicite sans ouvrir de connexion avant start', () => {
+  it('recharge la configuration à chaque lot et respecte une désactivation interface', async () => {
     process.env.REMINDER_SCHEDULER = 'true';
-    process.env.SMTP_HOST = '127.0.0.1';
-    process.env.SMTP_PORT = '2525';
-    process.env.SMTP_STARTTLS = 'false';
-    process.env.SMTP_FROM = 'sender@example.test';
-    process.env.REMINDER_INTERVAL_MINUTES = '5';
-    const scheduler = createReminderScheduler({} as Pool);
-    expect(scheduler.getStatus()).toMatchObject({ enabled: true, running: false, lastError: null });
+    let current: SmtpConfig | null = config;
+    const scheduler = createReminderScheduler({} as Pool, async () => ({ config: current, secrets: [] }), runner);
+    await scheduler.runOnce();
+    expect(scheduler.getStatus()).toMatchObject({ enabled: true, lastResult: result });
+    current = null;
+    await scheduler.runOnce();
+    expect(scheduler.getStatus()).toMatchObject({ enabled: false, lastError: null, lastResult: { disabled: true } });
+    current = config;
+    await scheduler.runOnce();
+    expect(scheduler.getStatus()).toMatchObject({ enabled: true, lastResult: result });
     scheduler.stop();
   });
 });

@@ -43,6 +43,31 @@ export interface Company {
   pdp: string;
 }
 
+export type SmtpProvider = 'gmail' | 'brevo' | 'custom';
+export type SmtpSecurity = 'starttls' | 'tls' | 'none';
+
+export interface SmtpSettings {
+  provider: SmtpProvider;
+  host: string;
+  port: number;
+  secure: boolean;
+  startTls: boolean;
+  username: string;
+  fromAddress: string;
+  fromName: string;
+  heloName: string;
+  timeoutMs: number;
+  enabled: boolean;
+}
+
+export interface SmtpSettingsResponse extends SmtpSettings {
+  hasPassword: boolean;
+}
+
+export interface SmtpSettingsInput extends SmtpSettings {
+  password?: string;
+}
+
 export interface Party {
   id: string;
   kind: PartyKind;
