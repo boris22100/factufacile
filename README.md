@@ -12,6 +12,33 @@ Les comptes clients, ventes, TVA et banque ainsi que les journaux de ventes et d
 
 Les préférences de notification sont persistées dans PostgreSQL et réservées au propriétaire. L’interface SMTP propose Gmail, Brevo et des champs libres pour un serveur auto-hébergé ; le mot de passe est chiffré avec AES-256-GCM dans une table séparée, exclue des sauvegardes. Le planificateur optionnel envoie au maximum une relance par facture en retard avec solde impayé, historise chaque tentative et évite les doublons. Il est désactivé par défaut et ne doit être activé qu’après un test explicite vers sa propre adresse. Consulter le [guide des relances automatiques](docs/relances.md).
 
+### Configuration SMTP sur le serveur
+
+Après une sauvegarde, générer une clé dédiée et la renseigner dans `.env`, sans la commiter ni la partager :
+
+```bash
+openssl rand -base64 32
+```
+
+```dotenv
+SMTP_CREDENTIALS_KEY=remplacer-par-la-cle-generee
+REMINDER_SCHEDULER=false
+```
+
+Cette clé doit être distincte de `BACKUP_ENCRYPTION_KEY`. Depuis une copie du dépôt à jour et avec une session GHCR authentifiée, appliquer la migration puis déployer :
+
+```bash
+set -a
+. ./.env
+set +a
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f db/schema.sql
+docker compose pull
+docker compose up -d
+docker compose ps
+```
+
+Le propriétaire configure ensuite **Paramètres → Préférences → Serveur SMTP**, saisit le secret dans l’interface et utilise **Enregistrer et envoyer un test** vers sa propre adresse. Après réception, il peut activer les préférences et la configuration, puis passer `REMINDER_SCHEDULER=true`. Les préréglages, le repli `.env`, la restauration et le dépannage sont détaillés dans le [guide des relances](docs/relances.md).
+
 ## Comptes et sauvegardes
 
 En production, l’authentification est obligatoire par défaut. Le premier lancement propose la création du compte propriétaire, puis la connexion par e-mail et mot de passe. Les rôles owner, member et readonly, les sessions HTTP-only, la protection CSRF et les exports/restaurations PostgreSQL sont documentés dans le [guide Comptes et sauvegardes](docs/auth-backup.md).
