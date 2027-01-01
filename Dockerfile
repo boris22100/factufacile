@@ -30,6 +30,7 @@ COPY server ./server
 COPY src/data.ts ./src/data.ts
 COPY src/types.ts ./src/types.ts
 COPY src/lib/utils.ts ./src/lib/utils.ts
+COPY src/lib/pdp.ts ./src/lib/pdp.ts
 COPY src/lib/workspace.ts ./src/lib/workspace.ts
 COPY src/lib/accounting.ts ./src/lib/accounting.ts
 COPY src/lib/reminder-content.ts ./src/lib/reminder-content.ts
