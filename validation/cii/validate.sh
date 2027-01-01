@@ -37,7 +37,8 @@ else
     exit 1
   fi
   docker_cleanup=true
-  validator=(docker run --rm -i --network none -v "$workspace:/src" "$image")
+  classpath='.:conf:extension/*:lib/logback-classic-1.6.7.jar:lib/logback-core-1.6.7.jar:lib/*'
+  validator=(docker run --rm -i --network none --workdir /vefa-validator -v "$workspace:/src" --entrypoint /opt/java/openjdk/bin/java "$image" -classpath "$classpath" no.difi.vefa.validator.dist.Cli)
   target=/src
 fi
 

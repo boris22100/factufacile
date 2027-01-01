@@ -12,6 +12,7 @@ Le job GitHub Actions **CII XSD & Schematron** exécute ces contrôles sur `main
 - Artefacts [ConnectingEurope/eInvoicing-EN16931](https://github.com/ConnectingEurope/eInvoicing-EN16931), figés au commit **`b5c0b205b7894d4ee93c9570d0f45910e9620de2`** du 28 décembre 2026.
 - Le Schematron porte l’en-tête **1.3.17.1 – 21 décembre 2026**. Le commit épinglé peut contenir des correctifs postérieurs à la release `validation-1.3.17` ; c’est le commit et les empreintes qui font foi.
 - Outil [VEFA Validator](https://github.com/phax/vefa-validator), image `phelger/vefa-validator:2.4.5` épinglée par le digest **`sha256:a64225e54a3958eb084127dc76c9fd021cdb0ef26f05b29d3530bc4c2200074f`**. Le digest fige le contenu exact, indépendamment du tag mutable.
+- L’image contient Logback `1.6.6` et `1.6.7`. Le script place explicitement `logback-classic` et `logback-core` `1.6.7` en tête du classpath pour éviter le mélange non déterministe qui provoque une `NoSuchMethodError` au démarrage.
 - `SHA256SUMS` contrôle les quatre XSD, le Schematron et la licence avant chaque run. Ne pas modifier ces fichiers à la main : lors d’une mise à jour, remplacer les artefacts depuis un nouveau commit officiel, actualiser ce README et recalculer les empreintes.
 
 Les mentions UN/CEFACT sont conservées dans les XSD. Le Schematron est fourni sous EUPL 1.2 ; voir `LICENSE-EUPL-1.2.txt`.
