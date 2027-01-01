@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID, scrypt as scryptCallback, timingSa
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import type { Pool, PoolClient } from 'pg';
 import type { PublicUser, UserRole } from '../src/types';
+import { recordAudit } from './audit';
 
 const SESSION_COOKIE = 'factufacile_session';
 const SESSION_DURATION_SECONDS = 7 * 24 * 60 * 60;
@@ -36,6 +37,7 @@ const safeEqual = (left: string, right: string) => {
 };
 
 const normalizeEmail = (value: string) => value.trim().toLowerCase();
+const requestActor = (req: Request) => (req as AuthRequest).authUser?.id ?? 'system';
 const dateTime = (value: unknown) => value ? new Date(String(value)).toISOString() : undefined;
 
 export const hashToken = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -143,6 +145,7 @@ export class AuthService {
       const current = await client.query('SELECT COUNT(*)::int AS count FROM users WHERE company_id = $1', [companyId]);
       if (Number(current.rows[0].count) > 0) throw new AuthError(409, 'Le compte propriétaire est déjà configuré.');
       const user = await this.insertUser(input, client);
+      await recordAudit(client, { actor: user.id, action: 'owner_setup', entityType: 'user', entityId: user.id, payload: { role: user.role } });
       await client.query('COMMIT');
       return user;
     } catch (error) {
@@ -174,11 +177,24 @@ export class AuthService {
     return result.rows.map(publicUser);
   }
 
-  async createUser(input: UserInput) {
-    return this.insertUser(input);
+  async createUser(input: UserInput, actor = 'system') {
+    if (!this.pool) return this.insertUser(input, null);
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const user = await this.insertUser(input, client);
+      await recordAudit(client, { actor, action: 'user_create', entityType: 'user', entityId: user.id, payload: { role: user.role } });
+      await client.query('COMMIT');
+      return user;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
-  async updateUser(id: string, input: { name: string; email: string; role: UserRole; active: boolean }) {
+  async updateUser(id: string, input: { name: string; email: string; role: UserRole; active: boolean }, actor = 'system') {
     const users = await this.listUsers();
     const current = users.find((user) => user.id === id);
     if (!current) throw new AuthError(404, 'Utilisateur introuvable.');
@@ -190,12 +206,20 @@ export class AuthService {
       this.memoryUsers[index] = { ...this.memoryUsers[index], name: input.name.trim(), email, role: input.role, active: input.active };
       return publicUser(this.memoryUsers[index]);
     }
+    const client = await this.pool.connect();
     try {
-      const result = await this.pool.query('UPDATE users SET name = $1, email = $2, role = $3, active = $4, updated_at = now() WHERE id = $5 AND company_id = $6 RETURNING id, name, email, role, active, created_at', [input.name.trim(), email, input.role, input.active, id, companyId]);
-      return publicUser(result.rows[0]);
+      await client.query('BEGIN');
+      const result = await client.query('UPDATE users SET name = $1, email = $2, role = $3, active = $4, updated_at = now() WHERE id = $5 AND company_id = $6 RETURNING id, name, email, role, active, created_at', [input.name.trim(), email, input.role, input.active, id, companyId]);
+      const user = publicUser(result.rows[0]);
+      await recordAudit(client, { actor, action: 'user_update', entityType: 'user', entityId: id, payload: { role: user.role, active: user.active } });
+      await client.query('COMMIT');
+      return user;
     } catch (error) {
+      await client.query('ROLLBACK');
       if ((error as { code?: string }).code === '23505') throw new AuthError(409, 'Un compte utilise déjà cette adresse e-mail.');
       throw error;
+    } finally {
+      client.release();
     }
   }
 
@@ -322,14 +346,20 @@ export class AuthService {
       this.rateLimit(key);
       const { email = '', password = '' } = req.body as { email?: string; password?: string };
       const user = await this.verifyLogin(email, password);
-      if (!user) throw new AuthError(401, 'E-mail ou mot de passe incorrect.');
+      if (!user) {
+        if (this.pool) await recordAudit(this.pool, { actor: 'anonymous', action: 'login_failed', entityType: 'auth', entityId: 'login' });
+        throw new AuthError(401, 'E-mail ou mot de passe incorrect.');
+      }
       this.clearRateLimit(key);
       const session = await this.createSession(user.id);
+      if (this.pool) await recordAudit(this.pool, { actor: user.id, action: 'login', entityType: 'auth', entityId: user.id });
       setSessionCookie(req, res, session.token);
       res.json({ user, csrfToken: session.csrfToken });
     }));
 
     router.post('/auth/logout', handle(async (req, res) => {
+      const actor = (req as AuthRequest).authUser;
+      if (this.pool && actor) await recordAudit(this.pool, { actor: actor.id, action: 'logout', entityType: 'auth', entityId: actor.id });
       await this.deleteSession(readSessionToken(req));
       clearSessionCookie(req, res);
       res.status(204).end();
@@ -344,14 +374,14 @@ export class AuthService {
       const validationError = validateCredentials(name, email, password);
       if (validationError) throw new AuthError(400, validationError);
       if (!['member', 'readonly'].includes(role)) throw new AuthError(400, 'Rôle invalide.');
-      res.status(201).json(await this.createUser({ name, email, password, role }));
+      res.status(201).json(await this.createUser({ name, email, password, role }, requestActor(req)));
     }));
 
     router.put('/users/:id', this.requireOwner, handle(async (req, res) => {
       const { name = '', email = '', role = 'member', active = true } = req.body as { name?: string; email?: string; role?: UserRole; active?: boolean };
       if (!name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizeEmail(email))) throw new AuthError(400, 'Nom et e-mail valides requis.');
       if (!['owner', 'member', 'readonly'].includes(role)) throw new AuthError(400, 'Rôle invalide.');
-      res.json(await this.updateUser(String(req.params.id), { name, email, role, active: Boolean(active) }));
+      res.json(await this.updateUser(String(req.params.id), { name, email, role, active: Boolean(active) }, requestActor(req)));
     }));
 
     return router;

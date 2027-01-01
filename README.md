@@ -41,7 +41,7 @@ Le propriétaire configure ensuite **Paramètres → Préférences → Serveur S
 
 ## Comptes et sauvegardes
 
-En production, l’authentification est obligatoire par défaut. Le premier lancement propose la création du compte propriétaire, puis la connexion par e-mail et mot de passe. Les rôles owner, member et readonly, les sessions HTTP-only, la protection CSRF et les exports/restaurations PostgreSQL sont documentés dans le [guide Comptes et sauvegardes](docs/auth-backup.md).
+En production, l’authentification est obligatoire par défaut. Le premier lancement propose la création du compte propriétaire, puis la connexion par e-mail et mot de passe. Les rôles owner, member et readonly, les sessions HTTP-only et la protection CSRF sont documentés dans le [guide Comptes et sauvegardes](docs/auth-backup.md). Le propriétaire consulte dans **Paramètres → Journal d’audit** les connexions et actions sensibles, avec filtres et pagination ; les secrets sont masqués et les restaurations conservent l’historique local.
 
 ## Docker Compose
 

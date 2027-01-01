@@ -274,6 +274,8 @@ CREATE INDEX IF NOT EXISTS catalog_items_company_idx ON catalog_items(company_id
 CREATE INDEX IF NOT EXISTS users_company_email_idx ON users(company_id, email);
 CREATE INDEX IF NOT EXISTS sessions_user_expiry_idx ON sessions(user_id, expires_at);
 CREATE INDEX IF NOT EXISTS audit_logs_entity_idx ON audit_logs(company_id, entity_type, entity_id, created_at DESC);
+CREATE INDEX IF NOT EXISTS audit_logs_created_idx ON audit_logs(company_id, created_at DESC, id);
+CREATE INDEX IF NOT EXISTS audit_logs_action_idx ON audit_logs(company_id, action, created_at DESC);
 
 CREATE OR REPLACE FUNCTION touch_updated_at() RETURNS trigger AS $$
 BEGIN

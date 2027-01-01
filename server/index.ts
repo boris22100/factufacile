@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { demoData } from '../src/data';
 import { AuthService, type AuthRequest } from './auth';
+import { AuditError, listAuditLogs, recordAudit } from './audit';
 import { createReminderScheduler } from './reminder-scheduler';
 import { deleteSmtpSettings, getSmtpSettings, saveSmtpSettings, SmtpSettingsError, testSmtpSettings } from './smtp-settings';
 import { backupValidationError, createBackup, restoreBackup, type BackupPayload } from './backup';
@@ -22,16 +23,18 @@ const authRequired = process.env.AUTH_REQUIRED ? process.env.AUTH_REQUIRED === '
 const auth = new AuthService(pool, authRequired);
 const reminderScheduler = pool ? createReminderScheduler(pool) : null;
 const companyId = 'default';
+const requestActor = (req: Request) => (req as AuthRequest).authUser?.id ?? 'system';
 let memoryData: AppData = JSON.parse(JSON.stringify(demoData)) as AppData;
 type Row = Record<string, any>;
 
 app.use('/api', auth.optional);
 app.use('/api', auth.requireAuth);
 
-app.get('/api/backup', auth.requireOwner, async (_req, res, next) => {
+app.get('/api/backup', auth.requireOwner, async (req, res, next) => {
   try {
     if (!pool || !await useDatabase()) { res.status(503).json({ error: 'Sauvegarde PostgreSQL indisponible.' }); return; }
     const backup = await createBackup(pool);
+    await recordAudit(pool, { actor: requestActor(req), action: 'backup_export', entityType: 'backup', entityId: 'manual', payload: { format: 'json' } });
     res.setHeader('Content-Disposition', `attachment; filename="factufacile-backup-${new Date().toISOString().slice(0, 10)}.json"`);
     res.type('application/json').send(JSON.stringify(backup));
   } catch (error) {
@@ -50,7 +53,7 @@ app.post('/api/backup/restore', auth.requireOwner, express.json({ limit: '25mb' 
     } else payload = body as BackupPayload;
     const validationError = backupValidationError(payload);
     if (validationError) { res.status(400).json({ error: validationError }); return; }
-    res.json({ restored: await restoreBackup(pool, payload) });
+    res.json({ restored: await restoreBackup(pool, payload, requestActor(req)) });
   } catch (error) {
     next(error);
   }
@@ -191,8 +194,8 @@ async function getData() {
   return memoryData;
 }
 
-async function audit(client: PoolClient | Pool, action: string, entityType: string, entityId: string) {
-  await client.query('INSERT INTO audit_logs (company_id, actor, action, entity_type, entity_id, payload) VALUES ($1, $2, $3, $4, $5, $6)', [companyId, 'api', action, entityType, entityId, '{}']);
+async function audit(client: PoolClient | Pool, action: string, entityType: string, entityId: string, actor = 'api', payload: Record<string, unknown> = {}) {
+  await recordAudit(client, { actor, action, entityType, entityId, payload });
 }
 
 async function upsertParty(party: Party) {
@@ -249,13 +252,13 @@ async function upsertDocument(document: BusinessDocument) {
   }
 }
 
-async function upsertCompany(company: Company, client: PoolClient | Pool, action = 'update') {
+async function upsertCompany(company: Company, client: PoolClient | Pool, action = 'update', actor = 'api', payload: Record<string, unknown> = {}) {
   const normalized = normalizeCompany(company);
   const values = [companyId, normalized.profile, normalized.setupCompleted, normalized.ownerName, normalized.profession, normalized.professionalId, normalized.practiceType, normalized.retentionYears, normalized.name, normalized.legalName, normalized.siren, normalized.siret, normalized.vatNumber, normalized.regime, normalized.address, normalized.postalCode, normalized.city, normalized.email, normalized.phone, normalized.invoicePrefix, normalized.paymentDelay, normalized.customerAccount, normalized.salesAccount, normalized.vatAccount, normalized.bankAccount, normalized.salesJournal, normalized.bankJournal, normalized.emailNotifications, normalized.automaticReminders, normalized.latePenalty, normalized.pdp];
   await client.query(`INSERT INTO companies (id, profile, setup_completed, owner_name, profession, professional_id, practice_type, retention_years, name, legal_name, siren, siret, vat_number, regime, address, postal_code, city, email, phone, invoice_prefix, payment_delay, customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal, email_notifications, automatic_reminders, late_penalty, pdp)
     VALUES (${values.map((_, index) => `$${index + 1}`).join(', ')})
     ON CONFLICT (id) DO UPDATE SET profile = EXCLUDED.profile, setup_completed = EXCLUDED.setup_completed, owner_name = EXCLUDED.owner_name, profession = EXCLUDED.profession, professional_id = EXCLUDED.professional_id, practice_type = EXCLUDED.practice_type, retention_years = EXCLUDED.retention_years, name = EXCLUDED.name, legal_name = EXCLUDED.legal_name, siren = EXCLUDED.siren, siret = EXCLUDED.siret, vat_number = EXCLUDED.vat_number, regime = EXCLUDED.regime, address = EXCLUDED.address, postal_code = EXCLUDED.postal_code, city = EXCLUDED.city, email = EXCLUDED.email, phone = EXCLUDED.phone, invoice_prefix = EXCLUDED.invoice_prefix, payment_delay = EXCLUDED.payment_delay, customer_account = EXCLUDED.customer_account, sales_account = EXCLUDED.sales_account, vat_account = EXCLUDED.vat_account, bank_account = EXCLUDED.bank_account, sales_journal = EXCLUDED.sales_journal, bank_journal = EXCLUDED.bank_journal, email_notifications = EXCLUDED.email_notifications, automatic_reminders = EXCLUDED.automatic_reminders, late_penalty = EXCLUDED.late_penalty, pdp = EXCLUDED.pdp`, values);
-  await audit(client, action, 'company', companyId);
+  await audit(client, action, 'company', companyId, actor, payload);
 }
 
 const route = (handler: (req: Request, res: Response) => Promise<void>) => (req: Request, res: Response, next: NextFunction) => { handler(req, res).catch(next); };
@@ -279,15 +282,24 @@ app.get('/api/smtp-settings', auth.requireOwner, route(async (_req, res) => {
   res.json(await getSmtpSettings(requireSmtpPool(), (await getData()).company));
 }));
 app.put('/api/smtp-settings', auth.requireOwner, route(async (req, res) => {
-  res.json(await saveSmtpSettings(requireSmtpPool(), (await getData()).company, req.body as SmtpSettingsInput));
+  res.json(await saveSmtpSettings(requireSmtpPool(), (await getData()).company, req.body as SmtpSettingsInput, requestActor(req)));
 }));
-app.delete('/api/smtp-settings', auth.requireOwner, route(async (_req, res) => {
-  await deleteSmtpSettings(requireSmtpPool());
+app.delete('/api/smtp-settings', auth.requireOwner, route(async (req, res) => {
+  await deleteSmtpSettings(requireSmtpPool(), requestActor(req));
   res.status(204).end();
 }));
 app.post('/api/smtp-settings/test', auth.requireOwner, route(async (req, res) => {
   const body = req.body as { to?: string };
-  res.json(await testSmtpSettings(requireSmtpPool(), (await getData()).company, String(body?.to ?? '')));
+  res.json(await testSmtpSettings(requireSmtpPool(), (await getData()).company, String(body?.to ?? ''), requestActor(req)));
+}));
+
+const requireAuditPool = () => {
+  if (!pool) throw new AuditError(503, 'PostgreSQL est requis pour consulter le journal d’audit.');
+  return pool;
+};
+
+app.get('/api/audit-logs', auth.requireOwner, route(async (req, res) => {
+  res.json(await listAuditLogs(requireAuditPool(), req.query));
 }));
 
 app.get('/api/health', route(async (_req, res) => {
@@ -406,11 +418,11 @@ app.post('/api/setup', route(async (req, res) => {
         return;
       }
       if (!keepDemoData) {
-        for (const table of ['documents', 'events', 'catalog_items', 'parties', 'exports', 'audit_logs']) {
+        for (const table of ['documents', 'events', 'catalog_items', 'parties', 'exports']) {
           await client.query(`DELETE FROM ${table} WHERE company_id = $1`, [companyId]);
         }
       }
-      await upsertCompany(company, client, 'setup');
+      await upsertCompany(company, client, 'setup', requestActor(req));
       await client.query('COMMIT');
     } catch (error) {
       await client.query('ROLLBACK');
@@ -436,7 +448,7 @@ app.put('/api/company', route(async (req, res) => {
   if (authRequired && preferencesChanged && (req as AuthRequest).authUser?.role !== 'owner') { res.status(403).json({ error: 'Seul le propriétaire peut modifier les préférences de relance.' }); return; }
   if (await useDatabase()) {
     if (!pool) throw new Error('PostgreSQL non configuré');
-    await upsertCompany(company, pool);
+    await upsertCompany(company, pool, 'update', requestActor(req), { preferencesChanged });
   } else memoryData = { ...memoryData, company };
   res.json(company);
 }));
@@ -444,7 +456,7 @@ app.post('/api/exports', route(async (req, res) => {
   const record = req.body as ExportRecord;
   if (await useDatabase() && pool) {
     await pool.query('INSERT INTO exports (id, company_id, name, format, status, size, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT (id) DO NOTHING', [record.id, companyId, record.name, record.format, record.status, record.size, record.date]);
-    await audit(pool, 'create', 'export', record.id);
+    await audit(pool, 'create', 'export', record.id, requestActor(req), { status: ['Généré', 'Envoyé', 'Erreur'].includes(record.status) ? record.status : 'Inconnu' });
   } else memoryData = { ...memoryData, exports: [record, ...memoryData.exports.filter((item) => item.id !== record.id)] };
   res.status(201).json(record);
 }));
@@ -453,6 +465,7 @@ app.get('/api/exports/fec', route(async (req, res) => {
   const period = req.query.period === undefined ? undefined : String(req.query.period);
   const validationError = accountingExportError(data.documents, data.company, period);
   if (validationError) { res.status(400).json({ error: validationError }); return; }
+  if (pool && await useDatabase()) await audit(pool, 'export_download', 'export', `FEC-${period ?? 'factufacile'}`, requestActor(req), { format: 'FEC', period: period ?? '' });
   res.setHeader('Content-Disposition', `attachment; filename="FEC-${period ?? 'factufacile'}.txt"`);
   res.type('text/plain').send(documentsToFec(data.documents, data.company, period));
 }));
@@ -467,6 +480,7 @@ if (process.env.NODE_ENV === 'production') {
 }
 
 app.use((error: Error & { type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+  if (error instanceof AuditError) { res.status(error.status).json({ error: error.message }); return; }
   if (error instanceof SmtpSettingsError) { res.status(error.status).json({ error: error.message }); return; }
   if (error.type === 'entity.parse.failed') { res.status(400).json({ error: 'JSON invalide.' }); return; }
   if (error.type === 'entity.too.large') { res.status(413).json({ error: 'Corps de requête trop volumineux.' }); return; }

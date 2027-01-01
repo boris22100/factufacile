@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { Pool } from 'pg';
 import { createBackup, restoreBackup, type BackupPayload } from '../server/backup';
+import { listAuditLogs, recordAudit } from '../server/audit';
 import { executeBackup } from '../server/backup-job';
 import { readBackupStatus, readEncryptedBackup } from '../server/backup-vault';
 import { runReminderBatch } from '../server/reminder-service';
@@ -141,6 +142,28 @@ describeDatabase('intégration PostgreSQL réelle', () => {
     await restoreBackup(pool!, backup);
     const result = await query("SELECT customer_account, sales_account, vat_account, bank_account, sales_journal, bank_journal, email_notifications, automatic_reminders FROM companies WHERE id = 'default'");
     expect(result.rows[0]).toEqual({ customer_account: '411000', sales_account: '707000', vat_account: '445710', bank_account: '512000', sales_journal: 'VT', bank_journal: 'BQ', email_notifications: false, automatic_reminders: false });
+  });
+
+  it('filtre le journal par acteur et préserve son historique pendant une restauration', async () => {
+    await applySchema();
+    await query(seedSql);
+    await query("INSERT INTO users (id, company_id, name, email, password_hash, role) VALUES ('user-1', 'default', 'Propriétaire', 'owner@example.test', 'hash-de-test', 'owner')");
+    await recordAudit(pool!, { actor: 'user-1', action: 'login', entityType: 'auth', entityId: 'user-1', payload: { password: 'secret-integration', passwordChanged: true } });
+    await recordAudit(pool!, { actor: 'user-1', action: 'update_smtp_settings', entityType: 'company', entityId: 'default', payload: { provider: 'custom', enabled: false } });
+    const filtered = await listAuditLogs(pool!, { action: 'login', period: 'all', limit: 10, offset: 0 });
+    expect(filtered.total).toBe(1);
+    expect(filtered.items[0]).toMatchObject({ actorName: 'Propriétaire', actorEmail: 'owner@example.test', payload: { password: '[masqué]', passwordChanged: true } });
+
+    const backup = await jsonBackup();
+    await recordAudit(pool!, { actor: 'user-1', action: 'logout', entityType: 'auth', entityId: 'user-1' });
+    const counts = await restoreBackup(pool!, backup, 'user-1');
+    expect(counts.audit_logs).toBe(0);
+    const restored = await listAuditLogs(pool!, { period: 'all', limit: 100, offset: 0 });
+    expect(restored.total).toBe(4);
+    expect(restored.items.filter((item) => item.action === 'login')).toHaveLength(1);
+    expect(restored.items.filter((item) => item.action === 'logout')).toHaveLength(1);
+    expect(restored.items.find((item) => item.action === 'restore')).toMatchObject({ actorName: 'Propriétaire', entityType: 'backup' });
+    expect(JSON.stringify(restored)).not.toContain('secret-integration');
   });
 
   it('envoie une seule relance avec le solde partiel et conserve la déduplication après restauration', async () => {

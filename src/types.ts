@@ -179,6 +179,25 @@ export interface PublicUser {
   createdAt?: string;
 }
 
+export interface AuditLogEntry {
+  id: string;
+  actor: string;
+  actorName: string;
+  actorEmail?: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface AuditLogResponse {
+  items: AuditLogEntry[];
+  total: number;
+  limit: number;
+  offset: number;
+}
+
 export interface AppData {
   company: Company;
   parties: Party[];

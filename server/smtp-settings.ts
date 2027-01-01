@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import type { Company, SmtpProvider, SmtpSettings, SmtpSettingsInput, SmtpSettingsResponse } from '../src/types';
 import { decryptSmtpPassword, encryptSmtpPassword, readSmtpCredentialsKey } from './secret-crypto';
+import { recordAudit } from './audit';
 import { sendSmtpMail, smtpConfigFromEnv, validateSmtpConfig, type SmtpConfig } from './smtp';
 
 const companyId = 'default';
@@ -93,7 +94,7 @@ const validate = (settings: SmtpSettings, password: string) => {
   }
 };
 
-export const saveSmtpSettings = async (pool: Pool, company: Company, rawInput: SmtpSettingsInput) => {
+export const saveSmtpSettings = async (pool: Pool, company: Company, rawInput: SmtpSettingsInput, actor = 'system') => {
   const input = normalizeInput(rawInput);
   const client = await pool.connect();
   try {
@@ -123,7 +124,7 @@ export const saveSmtpSettings = async (pool: Pool, company: Company, rawInput: S
     } else if (!settings.username) {
       await client.query('DELETE FROM smtp_secrets WHERE company_id = $1', [companyId]);
     }
-    await client.query('INSERT INTO audit_logs (company_id, actor, action, entity_type, entity_id, payload) VALUES ($1, $2, $3, $4, $5, $6)', [companyId, 'owner', 'update_smtp_settings', 'company', companyId, JSON.stringify({ provider: settings.provider, enabled: settings.enabled, passwordChanged: Boolean(newPassword), previousConfiguration: Boolean(existing.rows[0]) })]);
+    await recordAudit(client, { actor, action: 'update_smtp_settings', entityType: 'company', entityId: companyId, payload: { provider: settings.provider, enabled: settings.enabled, passwordChanged: Boolean(newPassword), previousConfiguration: Boolean(existing.rows[0]) } });
     const result = await readSettings(client, company);
     await client.query('COMMIT');
     return result;
@@ -135,13 +136,13 @@ export const saveSmtpSettings = async (pool: Pool, company: Company, rawInput: S
   }
 };
 
-export const deleteSmtpSettings = async (pool: Pool) => {
+export const deleteSmtpSettings = async (pool: Pool, actor = 'system') => {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query('DELETE FROM smtp_settings WHERE company_id = $1', [companyId]);
     await client.query('DELETE FROM smtp_secrets WHERE company_id = $1', [companyId]);
-    await client.query('INSERT INTO audit_logs (company_id, actor, action, entity_type, entity_id, payload) VALUES ($1, $2, $3, $4, $5, $6)', [companyId, 'owner', 'delete_smtp_settings', 'company', companyId, '{}']);
+    await recordAudit(client, { actor, action: 'delete_smtp_settings', entityType: 'company', entityId: companyId });
     await client.query('COMMIT');
   } catch (error) {
     await client.query('ROLLBACK');
@@ -183,7 +184,7 @@ const maskedError = (error: unknown, secrets: string[]) => {
   return message.slice(0, 500);
 };
 
-export const testSmtpSettings = async (pool: Pool, company: Company, recipient: string) => {
+export const testSmtpSettings = async (pool: Pool, company: Company, recipient: string, actor = 'system') => {
   const to = recipient.trim() || company.email;
   const { config, secrets } = await loadStoredConfig(pool, false);
   if (!config) throw new SmtpSettingsError(400, 'Enregistrez une configuration SMTP avant le test.');
@@ -193,7 +194,7 @@ export const testSmtpSettings = async (pool: Pool, company: Company, recipient: 
       subject: 'Test de configuration FactuFacile',
       text: 'Ce message confirme que la configuration SMTP de FactuFacile fonctionne. Il ne contient aucune donnée client ou facture.',
     });
-    await pool.query('INSERT INTO audit_logs (company_id, actor, action, entity_type, entity_id, payload) VALUES ($1, $2, $3, $4, $5, $6)', [companyId, 'owner', 'smtp_test', 'company', companyId, '{}']);
+    await recordAudit(pool, { actor, action: 'smtp_test', entityType: 'company', entityId: companyId });
     return { sent: true, messageId };
   } catch (error) {
     throw new SmtpSettingsError(502, `Échec du test SMTP : ${maskedError(error, secrets)}`);
