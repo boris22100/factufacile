@@ -443,3 +443,10 @@ dl { margin: 0; }
 .users-panel, .backup-panel { display: flex; flex-direction: column; gap: 16px; }
 .table-subtitle { display: block; margin-top: 4px; color: var(--muted); font-size: 9px; }
 .button-disabled { opacity: .55; cursor: not-allowed; }
+.audit-filters { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(160px, 1fr) auto; gap: 12px; align-items: end; margin-bottom: 16px; }
+.audit-refresh { padding-bottom: 1px; }
+.audit-table tbody tr { cursor: default; }
+.audit-table td { vertical-align: top; }
+.audit-payload { max-width: 320px; min-width: 180px; white-space: normal; overflow-wrap: anywhere; }
+.audit-entity-id { max-width: 180px; overflow-wrap: anywhere; }
+.audit-pagination > div { display: flex; gap: 8px; }

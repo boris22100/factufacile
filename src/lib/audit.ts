@@ -1,0 +1,60 @@
+const actionLabels: Record<string, string> = {
+  owner_setup: 'Initialisation du propriétaire',
+  login: 'Connexion réussie',
+  login_failed: 'Échec de connexion',
+  logout: 'Déconnexion',
+  user_create: 'Utilisateur créé',
+  user_update: 'Utilisateur modifié',
+  update_smtp_settings: 'Configuration SMTP modifiée',
+  delete_smtp_settings: 'Configuration SMTP supprimée',
+  smtp_test: 'Test SMTP envoyé',
+  backup_export: 'Sauvegarde exportée',
+  restore: 'Restauration effectuée',
+  export_download: 'Export FEC téléchargé',
+  setup: 'Paramétrage initial',
+};
+
+const entityLabels: Record<string, string> = {
+  auth: 'Authentification',
+  user: 'Utilisateur',
+  company: 'Entreprise',
+  backup: 'Sauvegarde',
+  export: 'Export',
+  party: 'Contact',
+  event: 'Événement',
+  document: 'Document',
+  catalog_item: 'Catalogue',
+};
+
+const payloadLabels: Record<string, string> = {
+  provider: 'Fournisseur',
+  enabled: 'Actif',
+  passwordChanged: 'Secret modifié',
+  previousConfiguration: 'Configuration précédente',
+  preferencesChanged: 'Préférences modifiées',
+  role: 'Rôle',
+  active: 'Actif',
+  format: 'Format',
+  status: 'Statut',
+  period: 'Période',
+};
+
+export const formatAuditAction = (action: string, entityType: string) => {
+  if (actionLabels[action]) return actionLabels[action];
+  if (action === 'create') return `Création · ${formatAuditEntity(entityType)}`;
+  if (action === 'update') return `Modification · ${formatAuditEntity(entityType)}`;
+  if (action === 'upsert') return `Modification · ${formatAuditEntity(entityType)}`;
+  return action.replace(/_/g, ' ');
+};
+
+export const formatAuditEntity = (entityType: string) => entityLabels[entityType] ?? entityType.replace(/_/g, ' ');
+
+export const formatAuditPayload = (payload: Record<string, unknown>) => {
+  const entries = Object.entries(payload);
+  if (!entries.length) return '—';
+  return entries.map(([key, value]) => {
+    const label = payloadLabels[key] ?? key;
+    const formatted = typeof value === 'boolean' ? (value ? 'oui' : 'non') : typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value);
+    return `${label} : ${formatted}`;
+  }).join(' · ');
+};

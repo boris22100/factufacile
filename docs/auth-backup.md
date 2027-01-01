@@ -14,6 +14,16 @@ Les mots de passe sont hashés avec `scrypt` et un sel aléatoire. Les sessions 
 
 `AUTH_REQUIRED=false` est réservé aux démonstrations locales et aux smoke tests. Ne pas l’utiliser pour une instance accessible à des utilisateurs non maîtrisés. Derrière un reverse proxy HTTPS, vérifier que le cookie est bien marqué `Secure` ; `COOKIE_SECURE=true` permet de l’imposer. Ne mettre `TRUST_PROXY=true` que si l’application est derrière un proxy de confiance qui nettoie les en-têtes `X-Forwarded-For` et `X-Forwarded-Proto`, afin que le rate limiting utilise la bonne adresse client.
 
+## Journal d’audit
+
+Le propriétaire ouvre **Paramètres → Journal d’audit** pour consulter les événements avec filtres par action et par période (7, 30, 90 jours ou historique complet), puis pagination par 50 lignes. L’API `GET /api/audit-logs` exige le rôle `owner` et accepte `action`, `entity`, `period`, `limit` (1 à 100) et `offset`. Les membres et comptes readonly reçoivent HTTP 403.
+
+Sont notamment tracés : initialisation du propriétaire, connexions réussies et échecs, déconnexions, création/modification des comptes, configuration et tests SMTP, exports, sauvegardes manuelles, restaurations et modifications métier déjà historisées. L’acteur est enregistré par identifiant utilisateur puis résolu vers son nom et son e-mail ; les anciens acteurs génériques restent libellés `API`, `Propriétaire` ou `Système`.
+
+Les mots de passe, jetons, cookies, clés et URL de connexion sont masqués à l’écriture et à la lecture. Les échecs de connexion ne journalisent ni e-mail saisi, ni mot de passe, ni adresse IP. Les détails sont limités en taille et en profondeur. Le journal reste une piste applicative, pas une chaîne de preuve cryptographique : un administrateur de la base peut toujours la modifier.
+
+**La restauration ne supprime plus le journal local et n’importe pas les journaux contenus dans le fichier.** Elle ajoute seulement un événement `restore` avec l’acteur propriétaire ; le compteur `audit_logs` de la réponse vaut donc `0`. Les journaux restent présents dans les exports pour archivage externe. Aucune purge automatique n’est encore planifiée : définir une durée de conservation, souvent 6 à 12 mois selon le contexte RGPD, avant la production.
+
 ## Export PostgreSQL manuel
 
 Dans **Paramètres → Sauvegardes**, le propriétaire peut télécharger un JSON contenant les tables métier : entreprise, préférences de notification et paramètres comptables, contacts, consentements, demandes RGPD, événements, documents, lignes, paiements, historique des relances, catalogue, exports et journaux d’audit.
@@ -64,7 +74,7 @@ docker compose start backup
 
 ## Restauration
 
-La restauration remplace les données métier dans une seule transaction. Elle est annulée automatiquement si une insertion échoue. Les comptes et sessions actuels sont conservés.
+La restauration remplace les données métier dans une seule transaction. Elle est annulée automatiquement si une insertion échoue. Les comptes, sessions et journaux d’audit locaux sont conservés ; seul un nouvel événement de restauration est ajouté au journal.
 
 Avant toute restauration :
 
@@ -89,7 +99,7 @@ Cette commande ajoute notamment `users`, `sessions`, les tables métier nécessa
 
 ## Vérifications PostgreSQL réelles
 
-La CI démarre PostgreSQL 16 jetable et vérifie la migration d’une ancienne base, la double application du schéma, la restauration complète, le rollback SQL, les anciennes sauvegardes, le fichier automatisé chiffré et sa restauration HTTP avec cookie propriétaire et CSRF. Elle contrôle également l’écriture du conteneur non root dans le volume Docker, la déduplication des relances et le refus HTTP 403 lorsqu’un membre tente de modifier les préférences de notification.
+La CI démarre PostgreSQL 16 jetable et vérifie la migration d’une ancienne base, la double application du schéma, la restauration complète, le rollback SQL, les anciennes sauvegardes, le fichier automatisé chiffré et sa restauration HTTP avec cookie propriétaire et CSRF. Elle contrôle également l’écriture du conteneur non root dans le volume Docker, la déduplication des relances, le refus HTTP 403 des membres et la consultation propriétaire du journal d’audit. Les scénarios vérifient le masquage des secrets, les filtres, les acteurs et la conservation du journal pendant une restauration.
 
 Pour exécuter les tests d’intégration localement :
 

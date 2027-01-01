@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import { recordAudit } from './audit';
 
 const companyId = 'default';
 
@@ -42,7 +43,7 @@ const definitions: TableDefinition[] = [
   definition('audit_logs', columns(['id', 'company_id', 'actor', 'action', 'entity_type', 'entity_id', 'payload', 'created_at']), 'audit_logs t WHERE t.company_id = $1', 'DELETE FROM audit_logs WHERE company_id = $1'),
 ];
 
-const deleteOrder = ['audit_logs', 'gdpr_requests', 'consent_records', 'document_reminders', 'document_payments', 'document_lines', 'documents', 'events', 'catalog_items', 'exports', 'smtp_settings', 'parties'];
+const deleteOrder = ['gdpr_requests', 'consent_records', 'document_reminders', 'document_payments', 'document_lines', 'documents', 'events', 'catalog_items', 'exports', 'smtp_settings', 'parties'];
 
 const companyColumnDefaults: Row = {
   customer_account: '411000',
@@ -118,7 +119,7 @@ const insertRow = async (client: PoolClient, definition: TableDefinition, row: R
   await client.query(`INSERT INTO ${definition.name} (${names.join(', ')}) VALUES (${names.map((_, index) => `$${index + 1}`).join(', ')}) ON CONFLICT (id) DO UPDATE SET ${updates}`, values);
 };
 
-export const restoreBackup = async (pool: Pool, payload: BackupPayload) => {
+export const restoreBackup = async (pool: Pool, payload: BackupPayload, actor = 'system') => {
   const validationError = backupValidationError(payload);
   if (validationError) throw new Error(validationError);
   payload = normalizeBackupTables(payload);
@@ -132,11 +133,15 @@ export const restoreBackup = async (pool: Pool, payload: BackupPayload) => {
     const counts: Record<string, number> = {};
     for (const definition of definitions) {
       const rows = payload.tables[definition.name];
+      if (definition.name === 'audit_logs') {
+        counts[definition.name] = 0;
+        continue;
+      }
       for (const row of rows) await insertRow(client, definition, row);
       counts[definition.name] = rows.length;
     }
     await client.query('UPDATE smtp_settings SET enabled = false WHERE company_id = $1', [companyId]);
-    await client.query('INSERT INTO audit_logs (company_id, actor, action, entity_type, entity_id, payload) VALUES ($1, $2, $3, $4, $5, $6)', [companyId, 'api', 'restore', 'backup', 'all', JSON.stringify(counts)]);
+    await recordAudit(client, { actor, action: 'restore', entityType: 'backup', entityId: 'all', payload: counts });
     await client.query('COMMIT');
     return counts;
   } catch (error) {

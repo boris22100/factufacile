@@ -183,6 +183,8 @@
   .toast { right: 15px; bottom: 15px; left: 15px; }
   .payment-summary, .document-payment-kpis { grid-template-columns: 1fr; }
   .catalog-picker { grid-template-columns: 1fr; }
+  .audit-filters { grid-template-columns: 1fr; }
+  .audit-refresh .button, .audit-pagination > div, .audit-pagination .button { width: 100%; }
 }
 @media print {
   body { background: #fff; }

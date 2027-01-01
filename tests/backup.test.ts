@@ -94,6 +94,18 @@ describe('restauration transactionnelle', () => {
     for (const [column, value] of Object.entries(defaults)) expect(insert.values?.[columns.indexOf(column)]).toBe(value);
   });
 
+  it('conserve le journal local et ignore les journaux importés', async () => {
+    const payload = makePayload();
+    payload.tables.audit_logs = [{ id: 'log-imported', company_id: 'default', actor: 'other', action: 'fake', entity_type: 'auth', entity_id: 'x', payload: {}, created_at: null }];
+    const { pool, queries } = fakePool();
+    const counts = await restoreBackup(pool, payload, 'user-1');
+    expect(counts.audit_logs).toBe(0);
+    expect(queries.some((query) => query.text.startsWith('DELETE FROM audit_logs'))).toBe(false);
+    const inserts = queries.filter((query) => query.text.startsWith('INSERT INTO audit_logs'));
+    expect(inserts).toHaveLength(1);
+    expect(inserts[0].values?.slice(1, 3)).toEqual(['user-1', 'restore']);
+  });
+
   it('annule toute la restauration en cas d’erreur SQL', async () => {
     const { pool, queries, released } = fakePool(true);
     await expect(restoreBackup(pool, makePayload())).rejects.toThrow('database failure');
